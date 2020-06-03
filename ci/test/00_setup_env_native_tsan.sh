@@ -33,5 +33,5 @@ export TEST_RUNNER_EXTRA="--extended --exclude feature_pruning,feature_dbcrash,w
 export TEST_RUNNER_EXTRA="${TEST_RUNNER_EXTRA} --timeout-factor=4"  # Increase timeout because sanitizers slow down
 export TEST_RUNNER_JOBS=8
 export GOAL="install"
-export BITCOIN_CONFIG="-DWITH_ZMQ=ON -DWITH_ZSTD=OFF -DSANITIZERS=thread -DAPPEND_CPPFLAGS='-DARENA_DEBUG -D_LIBCPP_REMOVE_TRANSITIVE_INCLUDES'"
+export BITCOIN_CONFIG="-DWITH_ZMQ=ON -DWITH_ZSTD=OFF -DSANITIZERS=thread -DAPPEND_CPPFLAGS='-DARENA_DEBUG -D_LIBCPP_REMOVE_TRANSITIVE_INCLUDES -DCMAKE_CXX_COMPILER='clang++-19;-stdlib=libc++'"
 export PYZMQ=true
