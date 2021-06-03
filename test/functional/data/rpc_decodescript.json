@@ -3,7 +3,8 @@
         "5120eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
         {
             "asm": "1 eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
-            "desc": "raw(5120eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee)#p4cxyy2x",
+            "desc": "addr(tdc1pamhwamhwamhwamhwamhwamhwamhwamhwamhwamhwamhwamhwamhqlt6yw6)#jhk8jux4",
+            "address": "tdc1pamhwamhwamhwamhwamhwamhwamhwamhwamhwamhwamhwamhwamhqlt6yw6",
             "type": "taproot"
         }
     ],
