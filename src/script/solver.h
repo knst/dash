@@ -8,9 +8,13 @@
 #ifndef BITCOIN_SCRIPT_SOLVER_H
 #define BITCOIN_SCRIPT_SOLVER_H
 
+#include <attributes.h>
 #include <script/script.h>
+#include <span.h>
 
+#include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 class CPubKey;
@@ -48,6 +52,10 @@ TxoutType Solver(const CScript& scriptPubKey, std::vector<std::vector<unsigned c
 
 /** Generate a P2PK script for the given pubkey. */
 CScript GetScriptForRawPubKey(const CPubKey& pubkey);
+
+/** Determine if script is a "multi_a" script. Returns (threshold, keyspans) if so, and nullopt otherwise.
+ *  The keyspans refer to bytes in the passed script. */
+std::optional<std::pair<int, std::vector<Span<const unsigned char>>>> MatchMultiA(const CScript& script LIFETIMEBOUND);
 
 /** Generate a multisig script. */
 CScript GetScriptForMultisig(int nRequired, const std::vector<CPubKey>& keys);
