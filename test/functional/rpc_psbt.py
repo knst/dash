@@ -26,11 +26,13 @@ from test_framework.psbt import (
     PSBT_IN_HASH160,
     PSBT_IN_HASH256,
     PSBT_IN_NON_WITNESS_UTXO,
+    PSBT_OUT_TAP_TREE,
 )
 from test_framework.script import CScript, OP_TRUE
 from test_framework.test_framework import BitcoinTestFramework
 from test_framework.util import (
     softfork_active,
+    find_vout_for_address,
     assert_approx,
     assert_equal,
     assert_greater_than,
@@ -777,9 +779,18 @@ class PSBTTest(BitcoinTestFramework):
             self.nodes[0].importdescriptors([{"desc": descsum_create("tr({})".format(privkey)), "timestamp":"now"}])
 
             # Dummy-signing a script-path spend assumes the shorter key path, so pay well above the relay minimum
-            psbt = watchonly.walletcreatefundedpsbt([], [{self.nodes[0].getnewaddress(): 10}], None, {"subtractFeeFromOutputs": [0], "fee_rate": 10})["psbt"]
+            psbt = watchonly.walletcreatefundedpsbt([], [{self.nodes[0].getnewaddress(): 6}, {addr: 4}], None, {"subtractFeeFromOutputs": [0], "fee_rate": 10})["psbt"]
             psbt = self.nodes[0].walletprocesspsbt(psbt)["psbt"]
-            self.nodes[0].sendrawtransaction(self.nodes[0].finalizepsbt(psbt)["hex"])
+            txid = self.nodes[0].sendrawtransaction(self.nodes[0].finalizepsbt(psbt)["hex"])
+            vout = find_vout_for_address(self.nodes[0], txid, addr)
+
+            # Make sure tap tree is in psbt
+            parsed_psbt = PSBT.from_base64(psbt)
+            assert_greater_than(len(parsed_psbt.o[vout].map[PSBT_OUT_TAP_TREE]), 0)
+            assert "taproot_tree" in self.nodes[0].decodepsbt(psbt)["outputs"][vout]
+            parsed_psbt.make_blank()
+            comb_psbt = self.nodes[0].combinepsbt([psbt, parsed_psbt.to_base64()])
+            assert_equal(comb_psbt, psbt)
         self.log.info("Test descriptorprocesspsbt updates and signs a psbt with descriptors")
 
         self.generate(self.nodes[2], 1)
