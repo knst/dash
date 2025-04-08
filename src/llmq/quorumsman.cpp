@@ -680,7 +680,7 @@ void CQuorumManager::MigrateOldQuorumDB(CEvoDB& evoDb) const
                 batch.Write(k, sk);
             }
 
-            if (batch.SizeEstimate() >= (1 << 24)) {
+            if (batch.ApproximateSize() >= (1 << 24)) {
                 db->WriteBatch(batch);
                 batch.Clear();
             }

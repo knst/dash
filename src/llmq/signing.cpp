@@ -225,7 +225,7 @@ void CRecoveredSigsDb::CleanupOldPlatformSigs(int64_t maxAge)
             batch.Erase(std::make_tuple(std::string("rs_m"), rec_sig.getLlmqType(), rec_sig.getId(), rec_sig.getMsgHash()));
         }
         batch.Erase(key);
-        if (batch.SizeEstimate() >= (1 << 24)) {
+        if (batch.ApproximateSize() >= (1 << 24)) {
             db->WriteBatch(batch);
             batch.Clear();
         }
@@ -320,7 +320,7 @@ void CRecoveredSigsDb::CleanupOldMarkers(int64_t maxAge)
             if (prefix == "rs_s") hasSigForSessionCache.erase(hash);
         }
         batch.Erase(key);
-        if (batch.SizeEstimate() >= (1 << 24)) {
+        if (batch.ApproximateSize() >= (1 << 24)) {
             db->WriteBatch(batch);
             batch.Clear();
         }
@@ -355,7 +355,7 @@ void CRecoveredSigsDb::CleanupOldRecoveredSigs(int64_t maxAge)
             ++removed;
         }
         batch.Erase(key);
-        if (batch.SizeEstimate() >= (1 << 24)) {
+        if (batch.ApproximateSize() >= (1 << 24)) {
             db->WriteBatch(batch);
             batch.Clear();
         }

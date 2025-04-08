@@ -213,11 +213,11 @@ static int64_t MigrateIndex(BlockTreeDB& source_db, CDBWrapper* target_db,
             count++;
             pcursor->Next();
 
-            const size_t estimated = new_batch ? new_batch->SizeEstimate() : erase_batch.SizeEstimate();
+            const size_t estimated = new_batch ? new_batch->ApproximateSize() : erase_batch.ApproximateSize();
             if (estimated > batch_size) {
                 LogPrintf("Processing partial batch of %s entries (%.2f MiB, %d entries)...\n",
                          index_name, estimated * (1.0 / 1048576.0), count);
-                erased_since_compact += erase_batch.SizeEstimate();
+                erased_since_compact += erase_batch.ApproximateSize();
                 // Sync target writes before erasing source so a crash cannot leave
                 // entries erased from source without durably reaching target.
                 if (target_db && !target_db->WriteBatch(*new_batch, /*fSync=*/true)) {

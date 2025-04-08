@@ -1203,7 +1203,7 @@ bool CDeterministicMNManager::MigrateLegacyDiffs(const CBlockIndex* const tip_in
         batch.Write(std::make_pair(DB_LIST_DIFF, std::get<1>(key)), convertedDiff);
         keys_to_erase.push_back(current_index);
 
-        if (batch.SizeEstimate() >= (1 << 24)) {
+        if (batch.ApproximateSize() >= (1 << 24)) {
             LogPrintf("CDeterministicMNManager::%s -- Writing new diffs, height=%d...\n", __func__, current_height);
             m_evoDb.GetRawDB().WriteBatch(batch);
             batch.Clear();
@@ -1220,7 +1220,7 @@ bool CDeterministicMNManager::MigrateLegacyDiffs(const CBlockIndex* const tip_in
     for (const auto& index : keys_to_erase) {
         batch.Erase(std::make_pair(DB_LIST_DIFF_LEGACY, index->GetBlockHash()));
 
-        if (batch.SizeEstimate() >= (1 << 24)) {
+        if (batch.ApproximateSize() >= (1 << 24)) {
             LogPrintf("CDeterministicMNManager::%s -- Erasing found legacy diffs, height=%d...\n", __func__,
                       index->nHeight);
             m_evoDb.GetRawDB().WriteBatch(batch);
@@ -1589,7 +1589,7 @@ void CDeterministicMNManager::WriteRepairedDiffs(
         diffs_written++;
 
         // Write batch when it gets too large
-        if (batch.SizeEstimate() >= BATCH_SIZE_THRESHOLD) {
+        if (batch.ApproximateSize() >= BATCH_SIZE_THRESHOLD) {
             LogPrintf("CDeterministicMNManager::%s -- Flushing batch (%d diffs written so far)...\n",
                       __func__, diffs_written);
             m_evoDb.GetRawDB().WriteBatch(batch);
@@ -1598,7 +1598,7 @@ void CDeterministicMNManager::WriteRepairedDiffs(
     }
 
     // Write any remaining diffs in the batch
-    if (batch.SizeEstimate() > 0) {
+    if (batch.ApproximateSize() > 0) {
         LogPrintf("CDeterministicMNManager::%s -- Writing final batch...\n", __func__);
         m_evoDb.GetRawDB().WriteBatch(batch);
         batch.Clear();

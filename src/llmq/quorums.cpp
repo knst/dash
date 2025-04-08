@@ -54,7 +54,7 @@ void DataCleanupHelper(CDBWrapper& db, const Uint256HashSet& skip_list, bool com
             ++count;
             batch.Erase(k);
 
-            if (batch.SizeEstimate() >= (1 << 24)) {
+            if (batch.ApproximateSize() >= (1 << 24)) {
                 db.WriteBatch(batch);
                 batch.Clear();
             }
