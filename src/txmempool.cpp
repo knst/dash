@@ -1358,6 +1358,7 @@ void CTxMemPool::removeProTxConflicts(const CTransaction& tx, const CDeterminist
  */
 void CTxMemPool::removeForBlock(const std::vector<CTransactionRef>& vtx, unsigned int nBlockHeight, const CBlockIndex* pindex_prev)
 {
+    // Remove confirmed txs and conflicts when a new block is connected, updating the fee logic
     AssertLockHeld(cs);
     std::vector<const CTxMemPoolEntry*> entries;
     for (const auto& tx : vtx)
@@ -1370,21 +1371,23 @@ void CTxMemPool::removeForBlock(const std::vector<CTransactionRef>& vtx, unsigne
     }
     // Before the txs in the new block have been removed from the mempool, update policy estimates
     if (minerPolicyEstimator) {minerPolicyEstimator->processBlock(nBlockHeight, entries);}
-    // The list the block is applied to, not the list at the chain tip: while a reorg is connecting
-    // its new branch, the tip list is still the one of the disconnected branch.
-    const CDeterministicMNList prev_mn_list{pindex_prev ? DMNManager().GetListForBlock(pindex_prev) : CDeterministicMNList{}};
-    for (const auto& tx : vtx)
-    {
-        txiter it = mapTx.find(tx->GetHash());
-        if (it != mapTx.end()) {
-            setEntries stage;
-            stage.insert(it);
-            RemoveStaged(stage, true, MemPoolRemovalReason::BLOCK);
+    if (mapTx.size() || mapNextTx.size() || mapDeltas.size()) {
+        // The list the block is applied to, not the list at the chain tip: while a reorg is connecting
+        // its new branch, the tip list is still the one of the disconnected branch.
+        const CDeterministicMNList prev_mn_list{pindex_prev ? DMNManager().GetListForBlock(pindex_prev) : CDeterministicMNList{}};
+        for (const auto& tx : vtx)
+        {
+            txiter it = mapTx.find(tx->GetHash());
+            if (it != mapTx.end()) {
+                setEntries stage;
+                stage.insert(it);
+                RemoveStaged(stage, true, MemPoolRemovalReason::BLOCK);
+            }
+            removeConflicts(*tx);
+            removeProTxConflicts(*tx, prev_mn_list);
+            removeAssetUnlockConflicts(*tx);
+            ClearPrioritisation(tx->GetHash());
         }
-        removeConflicts(*tx);
-        removeProTxConflicts(*tx, prev_mn_list);
-        removeAssetUnlockConflicts(*tx);
-        ClearPrioritisation(tx->GetHash());
     }
     lastRollingFeeUpdate = GetTime();
     blockSinceLastRollingFeeBump = true;

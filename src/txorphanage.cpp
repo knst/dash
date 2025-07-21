@@ -239,6 +239,8 @@ void TxOrphanage::EraseForBlock(const CBlock& block)
 {
     LOCK(m_mutex);
 
+    if (m_orphans.empty()) return;
+
     std::vector<Txid> vOrphanErase;
 
     for (const CTransactionRef& ptx : block.vtx) {
