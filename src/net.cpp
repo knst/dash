@@ -3447,7 +3447,8 @@ void CConnman::ThreadOpenMasternodeConnections(CDeterministicMNManager& dmnman, 
     bool didConnect = false;
     while (!interruptNet)
     {
-        auto sleepTime = std::chrono::milliseconds(1000);
+        // Regtest tests queue quorum connections and probes and wait for them, so don't make them idle
+        auto sleepTime = std::chrono::milliseconds(chainParams.MineBlocksOnDemand() ? 100 : 1000);
         if (didConnect) {
             sleepTime = std::chrono::milliseconds(100);
         }
