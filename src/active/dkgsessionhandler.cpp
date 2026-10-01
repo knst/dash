@@ -18,6 +18,12 @@
 #include <validation.h>
 
 namespace llmq {
+// Regtest phases last a fraction of a second, so poll them as fast as the tests drive them
+static std::chrono::milliseconds PhasePollInterval()
+{
+    return std::chrono::milliseconds{Params().MineBlocksOnDemand() ? 10 : 100};
+}
+
 ActiveDKGSessionHandler::ActiveDKGSessionHandler(
     CBLSWorker& bls_worker, CDeterministicMNManager& dmnman, CMasternodeMetaMan& mn_metaman,
     llmq::CDKGDebugManager& dkgdbgman, llmq::CDKGSessionManager& qdkgsman, llmq::CQuorumBlockProcessor& qblockman,
@@ -155,7 +161,7 @@ void ActiveDKGSessionHandler::WaitForNextPhase(std::optional<QuorumPhase> curPha
             throw AbortPhaseException();
         }
         if (!shouldNotWait()) {
-            UninterruptibleSleep(std::chrono::milliseconds{100});
+            UninterruptibleSleep(PhasePollInterval());
         }
     }
 
@@ -183,7 +189,7 @@ void ActiveDKGSessionHandler::WaitForNewQuorum(const uint256& oldQuorumHash) con
         if (_quorumHash != oldQuorumHash) {
             break;
         }
-        UninterruptibleSleep(std::chrono::milliseconds{100});
+        UninterruptibleSleep(PhasePollInterval());
     }
 
     LogPrint(BCLog::LLMQ_DKG, "ActiveDKGSessionHandler::%s -- %s qi[%d] - done\n", __func__, params.name, quorumIndex);
@@ -247,7 +253,7 @@ void ActiveDKGSessionHandler::SleepBeforePhase(QuorumPhase curPhase, const uint2
             throw AbortPhaseException();
         }
         if (!runWhileWaiting()) {
-            UninterruptibleSleep(std::chrono::milliseconds{100});
+            UninterruptibleSleep(PhasePollInterval());
         }
     }
 
