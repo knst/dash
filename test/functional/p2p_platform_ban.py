@@ -73,12 +73,23 @@ class PlatformBanMessagesTest(DashTestFramework):
 
         assert not self.check_banned(self.mninfo[0])
 
+        # The ban takes effect through the DKG, where every remaining member excludes mn-0 only once
+        # the message has reached it, so don't start the DKG before it has
+        self.log.info("Wait for the other masternodes to learn about the platform ban")
+        self.wait_until(lambda: all(mn.get_node(self).protx('info', self.mninfo[0].proTxHash)['metaInfo']['is_platform_banned'] for mn in self.mninfo[1:]))
+
+        # mn-0 still takes part in the DKG; the two others complain about it and it is excluded once
+        # both complaints (dkgBadVotesThreshold) have been received
         mninfos_valid = self.mninfo.copy()[1:]
-        self.mine_quorum(llmq_type_name='llmq_test_platform', expected_members=2, expected_connections=1, expected_contributions=2, expected_commitments=2, llmq_type=106, mninfos_valid=mninfos_valid)
+        self.mine_quorum(llmq_type_name='llmq_test_platform', expected_connections=1, expected_complaints=2, llmq_type=106, mninfos_valid=mninfos_valid)
 
         p2p_node = node.add_p2p_connection(P2PInterface())
         p2p_node.send_message(msg)
-        self.mine_quorum(llmq_type_name='llmq_test_platform', expected_members=2, expected_connections=1, expected_contributions=2, expected_commitments=2, llmq_type=106, mninfos_valid=mninfos_valid)
+        if not self.check_banned(self.mninfo[0]):
+            # An exclusion costs 66% of the ban threshold. The llmq_test DKG of the same cycle usually
+            # excludes mn-0 as well, which bans it right away; otherwise one more round is needed.
+            self.log.info("Not banned yet, mine one more quorum")
+            self.mine_quorum(llmq_type_name='llmq_test_platform', expected_connections=1, expected_complaints=2, llmq_type=106, mninfos_valid=mninfos_valid)
         assert self.check_banned(self.mninfo[0])
 
         self.dynamically_evo_update_service(evo_info_0)
