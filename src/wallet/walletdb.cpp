@@ -264,16 +264,20 @@ bool WalletBatch::ErasePlatformData(const std::string& key)
     return EraseIC(std::make_pair(DBKeys::PLATFORM_DATA, key));
 }
 
-bool WalletBatch::WriteActiveScriptPubKeyMan(const uint256& id, bool internal)
+// The legacy output type keeps the bare record, so wallets written before other
+// output types existed stay readable both ways; other types append the type byte.
+bool WalletBatch::WriteActiveScriptPubKeyMan(uint8_t type, const uint256& id, bool internal)
 {
     std::string key = internal ? DBKeys::ACTIVEINTERNALSPK : DBKeys::ACTIVEEXTERNALSPK;
-    return WriteIC(key, id);
+    if (type == static_cast<uint8_t>(OutputType::LEGACY)) return WriteIC(key, id);
+    return WriteIC(std::make_pair(key, type), id);
 }
 
-bool WalletBatch::EraseActiveScriptPubKeyMan(bool internal)
+bool WalletBatch::EraseActiveScriptPubKeyMan(uint8_t type, bool internal)
 {
     const std::string key{internal ? DBKeys::ACTIVEINTERNALSPK : DBKeys::ACTIVEEXTERNALSPK};
-    return EraseIC(key);
+    if (type == static_cast<uint8_t>(OutputType::LEGACY)) return EraseIC(key);
+    return EraseIC(std::make_pair(key, type));
 }
 
 bool WalletBatch::WriteDescriptorKey(const uint256& desc_id, const CPubKey& pubkey, const CPrivKey& privkey, const SecureString& mnemonic, const SecureString& mnemonic_passphrase)
@@ -1150,16 +1154,19 @@ static DBErrors LoadActiveSPKMs(CWallet* pwallet, DatabaseBatch& batch) EXCLUSIV
     for (const auto& spk_key : {DBKeys::ACTIVEEXTERNALSPK, DBKeys::ACTIVEINTERNALSPK}) {
         LoadResult spkm_res = LoadRecords(pwallet, batch, spk_key,
             [&seen_spks, &spk_key] (CWallet* pwallet, DataStream& key, DataStream& value, std::string& strErr) {
+            // The legacy type keeps the bare record; other types append the type byte.
+            uint8_t output_type{static_cast<uint8_t>(OutputType::LEGACY)};
+            if (!key.empty()) key >> output_type;
             uint256 id;
             value >> id;
 
             bool internal = spk_key == DBKeys::ACTIVEINTERNALSPK;
-            auto [it, insert] = seen_spks.emplace(OutputType::LEGACY, internal);
+            auto [it, insert] = seen_spks.emplace(static_cast<OutputType>(output_type), internal);
             if (!insert) {
                 strErr = "Multiple ScriptpubKeyMans specified for a single type";
                 return DBErrors::CORRUPT;
             }
-            pwallet->LoadActiveScriptPubKeyMan(id, /*internal=*/internal);
+            pwallet->LoadActiveScriptPubKeyMan(id, static_cast<OutputType>(output_type), /*internal=*/internal);
             return DBErrors::LOAD_OK;
         });
         result = std::max(result, spkm_res.m_result);
