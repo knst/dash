@@ -8,6 +8,7 @@
 #include <bls/bls.h>
 #include <interfaces/wallet.h>
 #include <key_io.h>
+#include <outputtype.h>
 #include <support/cleanse.h>
 #include <util/result.h>
 #include <util/strencodings.h>
@@ -178,7 +179,9 @@ QString freshAddress(WalletModel* wallet_model, QString& error)
         error = QObject::tr("No wallet is available.");
         return {};
     }
-    auto dest{wallet_model->wallet().getNewDestination(/*label=*/"")};
+    // Masternode owner, payout and collateral addresses are validated as P2PKH/P2SH,
+    // whatever -addresstype says
+    auto dest{wallet_model->wallet().getNewDestination(OutputType::LEGACY, /*label=*/"")};
     if (!dest) {
         error = QObject::tr("Could not generate a new address: %1")
                     .arg(QString::fromStdString(util::ErrorString(dest).translated));
