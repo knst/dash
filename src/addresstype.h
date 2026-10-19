@@ -61,10 +61,10 @@ struct ScriptHash : public BaseHash<uint160>
 };
 CScriptID ToScriptID(const ScriptHash& script_hash);
 
-struct WitnessV1Taproot : public XOnlyPubKey
+struct TaprootDestination : public XOnlyPubKey
 {
-    WitnessV1Taproot() : XOnlyPubKey() {}
-    explicit WitnessV1Taproot(const XOnlyPubKey& xpk) : XOnlyPubKey(xpk) {}
+    TaprootDestination() : XOnlyPubKey() {}
+    explicit TaprootDestination(const XOnlyPubKey& xpk) : XOnlyPubKey(xpk) {}
 };
 
 /**
@@ -73,10 +73,10 @@ struct WitnessV1Taproot : public XOnlyPubKey
  *  * PubKeyDestination: TxoutType::PUBKEY (P2PK), no corresponding address
  *  * PKHash: TxoutType::PUBKEYHASH destination (P2PKH address)
  *  * ScriptHash: TxoutType::SCRIPTHASH destination (P2SH address)
- *  * WitnessV1Taproot: TxoutType::TAPROOT destination (P2TR address)
+ *  * TaprootDestination: TxoutType::TAPROOT destination (P2TR address)
  *  A CTxDestination is the internal data type encoded in a bitcoin address
  */
-using CTxDestination = std::variant<CNoDestination, PubKeyDestination, PKHash, ScriptHash, WitnessV1Taproot>;
+using CTxDestination = std::variant<CNoDestination, PubKeyDestination, PKHash, ScriptHash, TaprootDestination>;
 
 /** Check whether a CTxDestination corresponds to one with an address. */
 bool IsValidDestination(const CTxDestination& dest);

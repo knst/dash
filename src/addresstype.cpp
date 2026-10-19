@@ -57,7 +57,7 @@ bool ExtractDestination(const CScript& scriptPubKey, CTxDestination& addressRet)
         return true;
     }
     case TxoutType::TAPROOT: {
-        WitnessV1Taproot tap;
+        TaprootDestination tap;
         std::copy(vSolutions[0].begin(), vSolutions[0].end(), tap.begin());
         addressRet = tap;
         return true;
@@ -104,7 +104,7 @@ public:
         return CScript() << OP_HASH160 << ToByteVector(scriptID) << OP_EQUAL;
     }
 
-    CScript operator()(const WitnessV1Taproot& tap) const
+    CScript operator()(const TaprootDestination& tap) const
     {
         return CScript() << OP_1 << ToByteVector(tap);
     }
@@ -117,7 +117,7 @@ public:
     bool operator()(const PubKeyDestination& dest) const { return false; }
     bool operator()(const PKHash& dest) const { return true; }
     bool operator()(const ScriptHash& dest) const { return true; }
-    bool operator()(const WitnessV1Taproot& dest) const { return true; }
+    bool operator()(const TaprootDestination& dest) const { return true; }
 };
 } // namespace
 

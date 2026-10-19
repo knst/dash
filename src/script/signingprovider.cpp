@@ -302,7 +302,7 @@ TaprootBuilder& TaprootBuilder::Finalize(const XOnlyPubKey& internal_key)
     return *this;
 }
 
-WitnessV1Taproot TaprootBuilder::GetOutput() { return WitnessV1Taproot{m_output_key}; }
+TaprootDestination TaprootBuilder::GetOutput() { return TaprootDestination{m_output_key}; }
 
 TaprootSpendData TaprootBuilder::GetSpendData() const
 {
