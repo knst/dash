@@ -864,6 +864,10 @@ private:
     Uint256HashMap<CDeterministicMNList> mnListsCache GUARDED_BY(cs);
     Uint256HashMap<CDeterministicMNListDiff> mnListDiffsCache GUARDED_BY(cs);
     const CBlockIndex* tipIndex GUARDED_BY(cs) {nullptr};
+    //! Tip height and cache size at the last CleanupCache(); what it retains only changes when the
+    //! tip moves or a list is added.
+    int m_cleanup_height GUARDED_BY(cs) {-1};
+    size_t m_cleanup_size GUARDED_BY(cs) {0};
     const CBlockIndex* m_initial_snapshot_index GUARDED_BY(cs) {nullptr};
 
 public:
