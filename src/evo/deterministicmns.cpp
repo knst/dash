@@ -886,8 +886,9 @@ CDeterministicMNList CDeterministicMNManager::GetListForBlockInternal(gsl::not_n
 
     AssertLockHeld(cs);
 
-    if (tipIndex != nullptr && mnListsCache.size() > MAX_CACHED_LISTS) {
+    if (tipIndex != nullptr && mnListsCache.size() > MAX_CACHED_LISTS && tipIndex->nHeight != m_cleanup_height) {
         CleanupCache(tipIndex->nHeight);
+        m_cleanup_height = tipIndex->nHeight;
     }
 
     std::list<const CBlockIndex*> listDiffIndexes;
