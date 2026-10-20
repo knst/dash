@@ -43,6 +43,15 @@ uint64_t CDeterministicMN::GetInternalId() const
     return internalId;
 }
 
+/** Whether the simplified list entries built from two states of one masternode differ:
+ *  the fields CSimplifiedMNListEntry::operator== compares, without building the entries. */
+static bool SmlEntryDiffers(const CDeterministicMNState& a, const CDeterministicMNState& b)
+{
+    return a.confirmedHash != b.confirmedHash || !util::shared_ptr_equal(a.netInfo, b.netInfo) ||
+           a.pubKeyOperator != b.pubKeyOperator || a.keyIDVoting != b.keyIDVoting || a.IsBanned() != b.IsBanned() ||
+           a.nVersion != b.nVersion || a.platformHTTPPort != b.platformHTTPPort || a.platformNodeID != b.platformNodeID;
+}
+
 CSimplifiedMNListEntry CDeterministicMN::to_sml_entry() const
 {
     const CDeterministicMNState& state{*pdmnState};
@@ -650,7 +659,7 @@ void CDeterministicMNList::UpdateMN(const CDeterministicMN& oldDmn, const std::s
     }
     mnMap = mnMap.set(oldDmn.proTxHash, dmn);
     LOCK(m_cached_sml_mutex);
-    if (m_cached_sml && oldDmn.to_sml_entry() != dmn->to_sml_entry()) {
+    if (m_cached_sml && SmlEntryDiffers(*oldState, *pdmnState)) {
         m_cached_sml = nullptr;
     }
 }
