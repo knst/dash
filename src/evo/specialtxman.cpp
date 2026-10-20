@@ -1052,6 +1052,7 @@ bool CSpecialTxProcessor::ProcessSpecialTxsInBlock(Chainstate& chainstate, const
                  Ticks<SecondsDouble>(nTimeQuorum));
 
         CDeterministicMNList mn_list;
+        SteadyClock::duration nTimeMerkle{};
         if (DeploymentActiveAt(*pindex, m_consensus_params, Consensus::DEPLOYMENT_DIP0003)) {
             // ConnectBlock validates masternode payments against the list at the
             // previous block, also under fJustCheck where ProcessBlock is skipped.
@@ -1063,6 +1064,28 @@ bool CSpecialTxProcessor::ProcessSpecialTxsInBlock(Chainstate& chainstate, const
             }
             mn_list.SetBlockHash(pindex->GetBlockHash());
 
+            if (opt_cbTx.has_value()) {
+                // Checked before the list is cached: the simplified list built here stays attached to
+                // the cached list, and the next block's check finds it unchanged by pointer when no
+                // simplified-list field changed.
+                static SteadyClock::duration nTimeMerkleMNL{};
+                const auto nTime5_1{SteadyClock::now()};
+
+                uint256 calculatedMerkleRootMNL;
+                if (!CalcCbTxMerkleRootMNList(calculatedMerkleRootMNL, mn_list.to_sml(), state)) {
+                    // pass the state returned by the function above
+                    return false;
+                }
+                if (calculatedMerkleRootMNL != opt_cbTx->merkleRootMNList) {
+                    return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-cbtx-mnmerkleroot");
+                }
+
+                nTimeMerkle = SteadyClock::now() - nTime5_1;
+                nTimeMerkleMNL += nTimeMerkle;
+                LogPrint(BCLog::BENCHMARK, "      - CalcCbTxMerkleRootMNList: %.2fms [%.2fs]\n",
+                         Ticks<MillisecondsDouble>(nTimeMerkle), Ticks<SecondsDouble>(nTimeMerkleMNL));
+            }
+
             if (!fJustCheck && !m_dmnman.ProcessBlock(pindex, state, updatesRet.old_list, mn_list, updatesRet, m_notifications)) {
                 // pass the state returned by the function above
                 return false;
@@ -1070,28 +1093,14 @@ bool CSpecialTxProcessor::ProcessSpecialTxsInBlock(Chainstate& chainstate, const
         }
 
         const auto nTime6{SteadyClock::now()};
-        nTimeDMN += nTime6 - nTime5;
-        LogPrint(BCLog::BENCHMARK, "      - m_dmnman.ProcessBlock: %.2fms [%.2fs]\n", Ticks<MillisecondsDouble>(nTime6 - nTime5),
-                 Ticks<SecondsDouble>(nTimeDMN));
+        nTimeDMN += nTime6 - nTime5 - nTimeMerkle;
+        LogPrint(BCLog::BENCHMARK, "      - m_dmnman.ProcessBlock: %.2fms [%.2fs]\n",
+                 Ticks<MillisecondsDouble>(nTime6 - nTime5 - nTimeMerkle), Ticks<SecondsDouble>(nTimeDMN));
 
         if (opt_cbTx.has_value()) {
-            static SteadyClock::duration nTimeMerkleMNL{};
             static SteadyClock::duration nTimeMerkleQuorums{};
             static SteadyClock::duration nTimeCbTxCL{};
-
-            uint256 calculatedMerkleRootMNL;
-            if (!CalcCbTxMerkleRootMNList(calculatedMerkleRootMNL, mn_list.to_sml(), state)) {
-                // pass the state returned by the function above
-                return false;
-            }
-            if (calculatedMerkleRootMNL != opt_cbTx->merkleRootMNList) {
-                return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-cbtx-mnmerkleroot");
-            }
-
-            const auto nTime6_1{SteadyClock::now()};
-            nTimeMerkleMNL += nTime6_1 - nTime6;
-            LogPrint(BCLog::BENCHMARK, "      - CalcCbTxMerkleRootMNList: %.2fms [%.2fs]\n",
-                     Ticks<MillisecondsDouble>(nTime6_1 - nTime6), Ticks<SecondsDouble>(nTimeMerkleMNL));
+            const auto nTime6_1{nTime6};
 
             if (opt_cbTx->nVersion >= CCbTx::Version::MERKLE_ROOT_QUORUMS) {
                 uint256 calculatedMerkleRootQuorums;
