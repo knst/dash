@@ -25,6 +25,7 @@ add_executable(bench_bitcoin
   disconnected_transactions.cpp
   crypto_hash.cpp
   descriptors.cpp
+  deterministicmns.cpp
   duplicate_inputs.cpp
   ecdsa.cpp
   ellswift.cpp
