@@ -22,6 +22,7 @@
 #include <validation.h>
 
 #include <chrono>
+#include <cstdlib>
 #include <set>
 
 // Forward declaration to break dependency over node/transaction.h
@@ -539,6 +540,13 @@ void NetInstantSend::SynchronousUpdatedBlockTip(const CBlockIndex* pindexNew, co
 
 void NetInstantSend::UpdatedBlockTip(const CBlockIndex* pindexNew, const CBlockIndex* pindexFork, bool fInitialDownload)
 {
+    // Bench only: with DASH_BENCH_IS_WALKS set, treat every new tip as ChainLocked, as a node at the tip sees it,
+    // so that an offline replay runs the InstantSend DB walks once per block.
+    if (std::getenv("DASH_BENCH_IS_WALKS") != nullptr) {
+        HandleFullyConfirmedBlock(pindexNew);
+        return;
+    }
+
     bool fDIP0008Active = pindexNew->pprev && pindexNew->pprev->nHeight >= Params().GetConsensus().DIP0008Height;
 
     if (m_chainlocks.IsEnabled() && fDIP0008Active) {
