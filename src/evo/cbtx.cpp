@@ -17,6 +17,9 @@
 #include <consensus/validation.h>
 #include <deploymentstatus.h>
 #include <node/blockstorage.h>
+#include <saltedhasher.h>
+#include <sync.h>
+#include <unordered_lru_cache.h>
 #include <util/time.h>
 
 
@@ -193,6 +196,19 @@ std::string CCbTx::ToString() const
         creditPoolBalance / COIN, creditPoolBalance % COIN, merkleRootAssetUnlocks.ToString());
 }
 
+using CoinbaseChainlock = std::optional<std::pair<CBLSSignature, uint32_t>>;
+static Mutex g_coinbase_chainlocks_mutex;
+static unordered_lru_cache<uint256, CoinbaseChainlock, StaticSaltedHasher, 256>
+    g_coinbase_chainlocks GUARDED_BY(g_coinbase_chainlocks_mutex);
+
+void CacheNonNullCoinbaseChainlock(const CBlock& block, const CBlockIndex& index)
+{
+    if (!DeploymentActiveAt(index, Params().GetConsensus(), Consensus::DEPLOYMENT_V20)) return;
+    auto result{GetNonNullCoinbaseChainlock(block, index.nHeight)};
+    LOCK(g_coinbase_chainlocks_mutex);
+    g_coinbase_chainlocks.insert(index.GetBlockHash(), std::move(result));
+}
+
 std::optional<std::pair<CBLSSignature, uint32_t>> GetNonNullCoinbaseChainlock(const node::BlockManager& blockman, const CBlockIndex* pindex)
 {
     if (pindex == nullptr) {
@@ -204,12 +220,19 @@ std::optional<std::pair<CBLSSignature, uint32_t>> GetNonNullCoinbaseChainlock(co
         return std::nullopt;
     }
 
+    if (CoinbaseChainlock cached; WITH_LOCK(g_coinbase_chainlocks_mutex,
+                                            return g_coinbase_chainlocks.get(pindex->GetBlockHash(), cached))) {
+        return cached;
+    }
+
     CBlock block;
     if (!blockman.ReadBlockFromDisk(block, *pindex)) {
         return std::nullopt;
     }
 
-    return GetNonNullCoinbaseChainlock(block, pindex->nHeight);
+    auto result{GetNonNullCoinbaseChainlock(block, pindex->nHeight)};
+    WITH_LOCK(g_coinbase_chainlocks_mutex, g_coinbase_chainlocks.insert(pindex->GetBlockHash(), result));
+    return result;
 }
 
 std::optional<std::pair<CBLSSignature, uint32_t>> GetNonNullCoinbaseChainlock(const CBlock& block, int32_t height)

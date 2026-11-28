@@ -89,5 +89,8 @@ uint256 CalcCbTxMerkleRootAssetUnlocks(const CBlock& block);
 
 std::optional<std::pair<CBLSSignature, uint32_t>> GetNonNullCoinbaseChainlock(const node::BlockManager& blockman, const CBlockIndex* pindex);
 std::optional<std::pair<CBLSSignature, uint32_t>> GetNonNullCoinbaseChainlock(const CBlock& block, int32_t height);
+/** Remembers the result of GetNonNullCoinbaseChainlock() for a block in memory, so that later lookups of it need no
+ *  disk read (and no cs_main). */
+void CacheNonNullCoinbaseChainlock(const CBlock& block, const CBlockIndex& index);
 
 #endif // BITCOIN_EVO_CBTX_H

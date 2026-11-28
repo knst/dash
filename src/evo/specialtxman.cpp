@@ -41,6 +41,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <deque>
 #include <functional>
@@ -90,6 +91,7 @@ public:
     {
         WITH_LOCK(m_mutex, m_stop = true);
         m_cv.notify_one();
+        m_idle_cv.notify_all();
         if (m_thread.joinable()) m_thread.join();
     }
 
@@ -120,6 +122,14 @@ public:
         return block;
     }
 
+    //! Waits until every posted job has finished, or for timeout: a job can be waiting for a lock the caller holds
+    void WaitIdle(std::chrono::milliseconds timeout)
+    {
+        WAIT_LOCK(m_mutex, lock);
+        m_idle_cv.wait_for(lock, timeout,
+                           [&]() EXCLUSIVE_LOCKS_REQUIRED(m_mutex) { return m_stop || (m_jobs.empty() && !m_running); });
+    }
+
     void Post(std::function<void()> job)
     {
         {
@@ -139,6 +149,8 @@ private:
     //! Blocks read ahead of their connection
     std::deque<std::pair<uint256, std::shared_ptr<const CBlock>>> m_blocks GUARDED_BY(m_blocks_mutex);
     bool m_stop GUARDED_BY(m_mutex){false};
+    bool m_running GUARDED_BY(m_mutex){false};
+    std::condition_variable m_idle_cv;
     std::thread m_thread;
 
     void Run()
@@ -152,12 +164,15 @@ private:
                 if (m_jobs.empty()) return;
                 job = std::move(m_jobs.front());
                 m_jobs.pop_front();
+                m_running = true;
             }
             try {
                 job();
             } catch (const std::exception& e) {
                 LogPrintf("SpecialTxWorker -- job failed: %s\n", e.what());
             }
+            WITH_LOCK(m_mutex, m_running = false);
+            m_idle_cv.notify_all();
         }
     }
 };
@@ -1197,6 +1212,15 @@ bool CSpecialTxProcessor::ProcessSpecialTxsInBlock(Chainstate& chainstate, const
                      Ticks<MillisecondsDouble>(nTimeCL), Ticks<SecondsDouble>(nTimeCbTxCL));
         }
 
+        // The commitments of a rotation cycle are checked from the start of its mining window, which is also where
+        // m_qblockman.ProcessBlock requires its quarters: wait for the background job instead of computing them again
+        if (!fJustCheck && std::ranges::any_of(m_consensus_params.llmqs, [&](const Consensus::LLMQParams& params) {
+                return params.useRotation && pindex->nHeight > params.dkgMiningWindowStart &&
+                       (pindex->nHeight - params.dkgMiningWindowStart) % params.dkgInterval == 0;
+            })) {
+            m_members_worker->WaitIdle(std::chrono::milliseconds{50});
+        }
+
         CRangesSet indexes;
         if (DeploymentActiveAt(*pindex, m_consensus_params, Consensus::DEPLOYMENT_V20)) {
             CCreditPool creditPool{m_cpoolman->GetCreditPool(pindex->pprev)};
@@ -1310,6 +1334,13 @@ bool CSpecialTxProcessor::ProcessSpecialTxsInBlock(Chainstate& chainstate, const
                 return false;
             }
             if (!fJustCheck && !m_chainman.IsSnapshotActive()) {
+                // The quorum member computations that use this block as their work block read its coinbase chainlock;
+                // keep it, so that they need no block read
+                if (std::ranges::any_of(m_consensus_params.llmqs, [&](const Consensus::LLMQParams& params) {
+                        return (pindex->nHeight + llmq::WORK_DIFF_DEPTH) % params.dkgInterval == 0;
+                    })) {
+                    CacheNonNullCoinbaseChainlock(block, *pindex);
+                }
                 PrecomputeUnrotatedQuorumMembers(pindex, mn_list);
             }
         }
