@@ -19,6 +19,7 @@
 #include <llmq/blockprocessor.h>
 #include <llmq/commitment.h>
 #include <llmq/quorumsman.h>
+#include <llmq/snapshot.h>
 #include <llmq/utils.h>
 #include <messagesigner.h>
 
@@ -1063,6 +1064,41 @@ void CSpecialTxProcessor::ResetPlatformBans(const CBlock& block, const CBlockInd
 
 void CSpecialTxProcessor::DiscardDeterministicMNBlock(const uint256& block_hash) { m_dmnman.DiscardBlock(block_hash); }
 
+void CSpecialTxProcessor::PrecomputeUnrotatedQuorumMembers(gsl::not_null<const CBlockIndex*> pindex,
+                                                           const CDeterministicMNList& mn_list)
+{
+    AssertLockHeld(::cs_main);
+    // An unrotated quorum takes its members from the list of its work block: since V20 the block WORK_DIFF_DEPTH below
+    // its base, which is known ahead while catching up, before V20 the base block itself
+    const CBlockIndex* ahead{nullptr};
+    for (const CBlockIndex* target : {m_connect_target, static_cast<const CBlockIndex*>(m_chainman.m_best_header)}) {
+        if (ahead == nullptr && target != nullptr && target->nHeight >= pindex->nHeight + llmq::WORK_DIFF_DEPTH &&
+            target->GetAncestor(pindex->nHeight) == pindex) {
+            ahead = target->GetAncestor(pindex->nHeight + llmq::WORK_DIFF_DEPTH);
+        }
+    }
+    for (const Consensus::LLMQParams& params : m_consensus_params.llmqs) {
+        for (const CBlockIndex* base : {static_cast<const CBlockIndex*>(pindex.get()), ahead}) {
+            if (base == nullptr || base->pprev == nullptr || base->nHeight % params.dkgInterval != 0 ||
+                !m_chainman.IsQuorumTypeEnabled(params.type, base->pprev) || llmq::IsQuorumRotationEnabled(params, base)) {
+                continue;
+            }
+            const bool v20{DeploymentActiveAfter(base, m_consensus_params, Consensus::DEPLOYMENT_V20)};
+            if ((base == pindex.get()) == v20) continue;
+            m_members_worker->Post([util_params = llmq::UtilParameters{m_dmnman, m_qsnapman, m_chainman, base},
+                                    llmq_type = params.type, mn_list] {
+                llmq::utils::GetAllQuorumMembers(llmq_type, util_params, /*reset_cache=*/false, &mn_list);
+            });
+        }
+    }
+}
+
+void CSpecialTxProcessor::SetConnectTarget(const CBlockIndex* pindex)
+{
+    AssertLockHeld(::cs_main);
+    m_connect_target = pindex;
+}
+
 void CSpecialTxProcessor::StopWorkers()
 {
     m_members_worker->Stop();
@@ -1272,6 +1308,9 @@ bool CSpecialTxProcessor::ProcessSpecialTxsInBlock(Chainstate& chainstate, const
             if (!fJustCheck && !m_dmnman.ProcessBlock(pindex, state, updatesRet.old_list, mn_list, updatesRet, m_notifications)) {
                 // pass the state returned by the function above
                 return false;
+            }
+            if (!fJustCheck && !m_chainman.IsSnapshotActive()) {
+                PrecomputeUnrotatedQuorumMembers(pindex, mn_list);
             }
         }
 

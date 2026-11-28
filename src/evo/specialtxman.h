@@ -96,6 +96,7 @@ private:
     const std::unique_ptr<SpecialTxWorker> m_worker;
     //! Computes the quorum members of rotation cycles that begin at a connected block
     const std::unique_ptr<SpecialTxWorker> m_members_worker;
+    const CBlockIndex* m_connect_target GUARDED_BY(::cs_main){nullptr};
 
 public:
     explicit CSpecialTxProcessor(CEvoDB& evodb, CDeterministicMNManager& dmnman,
@@ -151,6 +152,12 @@ public:
     /** Starts reading pindex in the background for TakePrefetchedBlock(), and while the coinbase chainlocks of connected
      *  blocks are checked, verifying the chainlock its coinbase carries for its parent, so that connecting pindex finds
      *  it verified. */
+    /** The block that the chainstate is connecting towards, if known, so that work for the blocks before it can start early. */
+    void SetConnectTarget(const CBlockIndex* pindex) EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
+    /** Starts computing, in the background, the members of the unrotated quorums whose work block is pindex, from its
+     *  list mn_list, so that the check of their commitments finds them. */
+    void PrecomputeUnrotatedQuorumMembers(gsl::not_null<const CBlockIndex*> pindex, const CDeterministicMNList& mn_list)
+        EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
     void PrefetchBlock(const CChain& chain, gsl::not_null<const CBlockIndex*> pindex) EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
     /** The block read by PrefetchBlock(), or nullptr if it is not read yet. */
     std::shared_ptr<const CBlock> TakePrefetchedBlock(const uint256& block_hash);

@@ -741,7 +741,8 @@ std::optional<std::vector<CDeterministicMNCPtr>> ComputeQuorumMembersFromWorkBlo
     return quorumMembers[quorumIndex];
 }
 
-QuorumMembers GetAllQuorumMembers(Consensus::LLMQType llmqType, const UtilParameters& util_params, bool reset_cache)
+QuorumMembers GetAllQuorumMembers(Consensus::LLMQType llmqType, const UtilParameters& util_params, bool reset_cache,
+                                  const CDeterministicMNList* work_list)
 {
     static RecursiveMutex cs_members;
     static PerLlmqTypeCache<QuorumMembers> mapQuorumMembers GUARDED_BY(cs_members);
@@ -829,7 +830,9 @@ QuorumMembers GetAllQuorumMembers(Consensus::LLMQType llmqType, const UtilParame
                                                  ? util_params.m_base_index->GetAncestor(
                                                        util_params.m_base_index->nHeight - WORK_DIFF_DEPTH)
                                                  : util_params.m_base_index.get();
-        CDeterministicMNList mn_list = util_params.m_dmnman.GetListForBlock(pWorkBlockIndex);
+        CDeterministicMNList mn_list = work_list != nullptr && work_list->GetBlockHash() == pWorkBlockIndex->GetBlockHash()
+                                           ? *work_list
+                                           : util_params.m_dmnman.GetListForBlock(pWorkBlockIndex);
         quorumMembers = ComputeQuorumMembers(llmqType, util_params.m_chainman.GetParams(), util_params.m_chainman.m_blockman,
                                              mn_list, util_params.m_base_index);
     }

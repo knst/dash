@@ -22,6 +22,7 @@
 #include <vector>
 
 class CBlockIndex;
+class CDeterministicMNList;
 class CDeterministicMNManager;
 class ChainstateManager;
 class CSporkManager;
@@ -81,9 +82,11 @@ std::unordered_set<size_t> CalcDeterministicWatchConnections(Consensus::LLMQType
                                                              gsl::not_null<const CBlockIndex*> pQuorumBaseBlockIndex,
                                                              size_t memberCount, size_t connectionCount);
 
-// includes members which failed DKG
+// includes members which failed DKG; work_list, when given, is the masternode list of the work block of an unrotated
+// quorum and is used instead of loading it
 std::vector<CDeterministicMNCPtr> GetAllQuorumMembers(Consensus::LLMQType llmqType, const UtilParameters& util_params,
-                                                      bool reset_cache = false);
+                                                      bool reset_cache = false,
+                                                      const CDeterministicMNList* work_list = nullptr);
 
 // Predicts the members of a future v20 quorum from its already-known work block, before the
 // quorum's own (cycle) base block exists on chain. Returns std::nullopt when V20 is not yet

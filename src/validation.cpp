@@ -3781,6 +3781,7 @@ bool Chainstate::ActivateBestChainStep(BlockValidationState& state, CBlockIndex*
         nHeight = nTargetHeight;
 
         // Connect new blocks.
+        m_special_tx.SetConnectTarget(pindexMostWork);
         for (CBlockIndex* pindexConnect : vpindexToConnect | std::views::reverse) {
             for (int height = pindexConnect->nHeight + 1; height <= std::min(pindexConnect->nHeight + 3, pindexMostWork->nHeight); ++height) {
                 m_special_tx.PrefetchBlock(m_chain, pindexMostWork->GetAncestor(height));
