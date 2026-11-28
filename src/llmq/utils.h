@@ -60,11 +60,15 @@ struct BlsCheck {
     uint256 m_msg_hash;
     std::string m_id_string;
     BLSScheme m_scheme{BLSScheme::Basic};
+    //! Set for one part of a secure aggregate, which replaces the fields above
+    std::shared_ptr<CBLSSecureAggregateCheck> m_aggregate;
+    size_t m_part{0};
 
 public:
     BlsCheck();
     BlsCheck(CBLSSignature sig, std::vector<CBLSPublicKey> pubkeys, uint256 msg_hash, std::string id_string,
              BLSScheme scheme);
+    BlsCheck(std::shared_ptr<CBLSSecureAggregateCheck> aggregate, size_t part, std::string id_string);
     ~BlsCheck();
 
     bool operator()();

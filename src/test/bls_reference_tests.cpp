@@ -161,6 +161,17 @@ BOOST_AUTO_TEST_CASE(keys_and_signatures)
     }
 }
 
+static bool VerifyInParts(const CBLSSignature& sig, std::vector<CBLSPublicKey> pks, const uint256& hash,
+                          BLSScheme scheme, size_t parts)
+{
+    CBLSSecureAggregateCheck check{sig, std::move(pks), hash, scheme, parts};
+    bool ok{true};
+    for (size_t part = 0; part < check.Parts(); part++) {
+        ok = check.VerifyPart(part) && ok;
+    }
+    return ok;
+}
+
 BOOST_AUTO_TEST_CASE(aggregation)
 {
     for (const int n : {1, 2, 3, 10}) {
@@ -198,6 +209,22 @@ BOOST_AUTO_TEST_CASE(aggregation)
             BOOST_CHECK(basic_agg.VerifySecureAggregated(reversed, hash, BASIC));
             BOOST_CHECK(legacy_agg.VerifySecureAggregated(reversed, hash, LEGACY));
         }
+
+        // split into parts for several threads, the check gives the same results
+        for (const size_t parts : {size_t{1}, size_t{2}, pks.size()}) {
+            BOOST_CHECK_EQUAL(VerifyInParts(basic_agg, pks, hash, BASIC, parts), RefFlag("C.versec.basic", n));
+            BOOST_CHECK_EQUAL(VerifyInParts(legacy_agg, pks, hash, LEGACY, parts), RefFlag("C.versec.legacy", n));
+            BOOST_CHECK(!VerifyInParts(basic_agg, pks, RefHash(n + 50), BASIC, parts));
+            BOOST_CHECK(!VerifyInParts(basic_agg, pks, hash, LEGACY, parts));
+            auto other_signer{pks};
+            other_signer[0] = RefKey(0).GetPublicKey();
+            BOOST_CHECK(!VerifyInParts(basic_agg, other_signer, hash, BASIC, parts));
+            auto no_key{pks};
+            no_key.back() = CBLSPublicKey{};
+            BOOST_CHECK(!basic_agg.VerifySecureAggregated(no_key, hash, BASIC));
+            BOOST_CHECK(!VerifyInParts(basic_agg, no_key, hash, BASIC, parts));
+        }
+        BOOST_CHECK(!VerifyInParts(basic_agg, {}, hash, BASIC, 1));
 
         BOOST_CHECK_EQUAL(CBLSSignature::AggregateInsecure(basic_sigs).ToString(BASIC), Ref("C.agg.G2", n));
         BOOST_CHECK_EQUAL(CBLSPublicKey::AggregateInsecure(pks).ToString(BASIC), Ref("C.agg.G1", n));

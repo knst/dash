@@ -651,11 +651,23 @@ BlsCheck::BlsCheck(CBLSSignature sig, std::vector<CBLSPublicKey> pubkeys, uint25
 {
 }
 
+BlsCheck::BlsCheck(std::shared_ptr<CBLSSecureAggregateCheck> aggregate, size_t part, std::string id_string) :
+    m_id_string(std::move(id_string)),
+    m_aggregate(std::move(aggregate)),
+    m_part(part)
+{
+}
+
 BlsCheck::~BlsCheck() = default;
 
 bool BlsCheck::operator()()
 {
-    if (m_pubkeys.size() > 1) {
+    if (m_aggregate) {
+        if (!m_aggregate->VerifyPart(m_part)) {
+            LogPrint(BCLog::LLMQ, "%s\n", m_id_string);
+            return false;
+        }
+    } else if (m_pubkeys.size() > 1) {
         if (!m_sig.VerifySecureAggregated(m_pubkeys, m_msg_hash, m_scheme)) {
             LogPrint(BCLog::LLMQ, "%s\n", m_id_string);
             return false;
@@ -680,6 +692,8 @@ void BlsCheck::swap(BlsCheck& obj) noexcept
     std::swap(m_msg_hash, obj.m_msg_hash);
     std::swap(m_id_string, obj.m_id_string);
     std::swap(m_scheme, obj.m_scheme);
+    std::swap(m_aggregate, obj.m_aggregate);
+    std::swap(m_part, obj.m_part);
 }
 
 std::optional<std::vector<CDeterministicMNCPtr>> ComputeQuorumMembersFromWorkBlock(

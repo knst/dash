@@ -598,6 +598,72 @@ bool CBLSSignature::VerifySecureAggregated(Span<CBLSPublicKey> pks, const uint25
     return check.Verify();
 }
 
+CBLSSecureAggregateCheck::CBLSSecureAggregateCheck(const CBLSSignature& sig, std::vector<CBLSPublicKey> pks,
+                                                   const uint256& hash, const BLSScheme scheme, const size_t parts) :
+    m_sig{sig},
+    m_pks{std::move(pks)},
+    m_hash{hash},
+    m_scheme{scheme},
+    m_sums(std::clamp<size_t>(parts, 1, std::max<size_t>(m_pks.size(), 1))),
+    m_remaining{m_sums.size()}
+{
+    // Infinity, which is no key, would also break the batched conversion below
+    if (m_pks.empty() || std::ranges::any_of(m_pks, [](const auto& pk) { return blst_p1_is_inf(&pk.impl); })) {
+        m_failed = true;
+        return;
+    }
+    std::vector<PublicKeyBytes> pk_bytes(m_pks.size());
+    if (m_scheme == BLSScheme::Legacy) {
+        for (size_t i = 0; i < m_pks.size(); i++) {
+            BLSEncode(pk_bytes[i].data(), m_pks[i].impl, m_scheme);
+        }
+    } else {
+        // The encodings VerifySecureAggregated() computes, with one inversion for all of the keys
+        const std::vector<const blst_p1*> points{PointsOf(Span{m_pks}, &CBLSPublicKey::impl)};
+        std::vector<blst_p1_affine> affine(points.size());
+        ToAffine(affine.data(), points.data(), points.size());
+        for (size_t i = 0; i < affine.size(); i++) {
+            blst_p1_affine_compress(pk_bytes[i].data(), &affine[i]);
+        }
+    }
+    m_factors = SecureAggregationFactors(pk_bytes);
+}
+
+bool CBLSSecureAggregateCheck::VerifyPart(const size_t part)
+{
+    if (m_failed || part >= m_sums.size()) {
+        return false;
+    }
+    const size_t begin{part * m_pks.size() / m_sums.size()};
+    const size_t end{(part + 1) * m_pks.size() / m_sums.size()};
+    std::vector<const blst_p1*> points;
+    for (size_t i = begin; i < end; i++) {
+        if (!IsKeyOrSignature(m_pks[i].impl)) {
+            m_failed = true;
+            return false;
+        }
+        points.push_back(&m_pks[i].impl);
+    }
+    m_sums[part] = WeightedSum(points, {m_factors.begin() + begin, m_factors.begin() + end});
+    if (m_remaining.fetch_sub(1) != 1) {
+        return true;
+    }
+
+    if (m_failed || !IsKeyOrSignature(m_sig.impl)) {
+        return false;
+    }
+    blst_p1 aggregated{m_sums[0]};
+    for (size_t i = 1; i < m_sums.size(); i++) {
+        blst_p1_add_or_double(&aggregated, &aggregated, &m_sums[i]);
+    }
+    if (blst_p1_is_inf(&aggregated)) {
+        return false;
+    }
+    SignatureCheck check{m_sig.impl};
+    check.Add(aggregated, m_hash, m_scheme);
+    return check.Verify();
+}
+
 bool CBLSSignature::Recover(Span<CBLSSignature> sigs, Span<CBLSId> ids)
 {
     fValid = false;

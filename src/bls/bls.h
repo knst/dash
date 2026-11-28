@@ -16,6 +16,7 @@
 #include <blst.h>
 
 #include <array>
+#include <atomic>
 #include <mutex>
 #include <ranges>
 #include <type_traits>
@@ -66,6 +67,7 @@ constexpr int BLS_CURVE_SIG_SIZE{96};
 
 class CBLSSignature;
 class CBLSPublicKey;
+class CBLSSecureAggregateCheck;
 
 template <typename ImplType, size_t _SerSize, typename C>
 class CBLSWrapper
@@ -73,6 +75,7 @@ class CBLSWrapper
     friend class CBLSSecretKey;
     friend class CBLSPublicKey;
     friend class CBLSSignature;
+    friend class CBLSSecureAggregateCheck;
 
 protected:
     ImplType impl{};
@@ -368,6 +371,31 @@ public:
                                               BLSScheme scheme = BLSScheme::Basic) const;
 
     bool Recover(Span<CBLSSignature> sigs, Span<CBLSId> ids);
+};
+
+/**
+ * CBLSSignature::VerifySecureAggregated() split into parts that can run on different threads, with the same
+ * result. Each part checks its share of the public keys and sums them weighted; the part that completes the
+ * sum verifies the signature against it.
+ */
+class CBLSSecureAggregateCheck
+{
+    const CBLSSignature m_sig;
+    const std::vector<CBLSPublicKey> m_pks;
+    const uint256 m_hash;
+    const BLSScheme m_scheme;
+    std::vector<blst_scalar> m_factors;
+    std::vector<blst_p1> m_sums;
+    std::atomic<size_t> m_remaining;
+    std::atomic<bool> m_failed{false};
+
+public:
+    CBLSSecureAggregateCheck(const CBLSSignature& sig, std::vector<CBLSPublicKey> pks, const uint256& hash,
+                             BLSScheme scheme, size_t parts);
+
+    size_t Parts() const { return m_sums.size(); }
+    //! Each part once; different parts may run concurrently
+    [[nodiscard]] bool VerifyPart(size_t part);
 };
 
 /**

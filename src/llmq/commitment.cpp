@@ -17,10 +17,14 @@
 #include <validation.h>
 
 #include <algorithm>
+#include <memory>
 #include <ranges>
 
 namespace llmq
 {
+//! About a millisecond of work for one check queue thread
+static constexpr size_t KEYS_PER_CHECK{32};
+
 
 CFinalCommitment::CFinalCommitment(const Consensus::LLMQParams& params, const uint256& _quorumHash) :
         llmqType(params.type),
@@ -82,8 +86,14 @@ bool CFinalCommitment::VerifySignatureAsync(const llmq::UtilParameters& util_par
         std::string members_id_string{
             strprintf("CFinalCommitment -- q[%s] invalid aggregated members signature", quorumHash.ToString())};
         if (queue_control) {
+            // Split so that the check queue spreads the keys of a large quorum over its threads
+            const size_t parts{(memberPubKeys.size() + KEYS_PER_CHECK - 1) / KEYS_PER_CHECK};
+            const auto aggregate{std::make_shared<CBLSSecureAggregateCheck>(membersSig, std::move(memberPubKeys),
+                                                                            commitmentHash, scheme, parts)};
             std::vector<utils::BlsCheck> vChecks;
-            vChecks.emplace_back(membersSig, memberPubKeys, commitmentHash, members_id_string, scheme);
+            for (size_t part = 0; part < aggregate->Parts(); part++) {
+                vChecks.emplace_back(aggregate, part, members_id_string);
+            }
             queue_control->Add(std::move(vChecks));
         } else {
             if (!membersSig.VerifySecureAggregated(memberPubKeys, commitmentHash, scheme)) {
