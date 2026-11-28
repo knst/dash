@@ -2679,6 +2679,23 @@ static void SmlCache(TestChainSetup& setup)
     // Cache should NOT be invalidated since SML entry didn't change
     BOOST_CHECK(sml_add == mn_list_1.to_sml()); // Same pointer (cache preserved)
 
+    // DecreaseScores lowers every penalty as PoSeDecrease does, down to dropping the masternode from the
+    // penalized set, and keeps the cache
+    {
+        CDeterministicMNList batch{mn_list_1};
+        CDeterministicMNList single{mn_list_1};
+        for (int i = 0; i < 10; ++i) {
+            batch.DecreaseScores();
+            single.PoSeDecrease(*single.GetMN(dmn->proTxHash));
+            BOOST_CHECK(SerializeHash(batch) == SerializeHash(single));
+            BOOST_CHECK(!batch.BuildDiff(single).HasChanges());
+            BOOST_CHECK_EQUAL(batch.GetMN(dmn->proTxHash)->pdmnState->nPoSePenalty, 9 - i);
+        }
+        BOOST_CHECK(sml_add == batch.to_sml());
+        batch.DecreaseScores();
+        BOOST_CHECK(SerializeHash(batch) == SerializeHash(single));
+    }
+
     // Test 2: Update with different SML entry data - cache SHOULD be invalidated
     auto changedState = std::make_shared<CDeterministicMNState>(*unchangedState);
     changedState->pubKeyOperator.Set(CBLSPublicKey{});

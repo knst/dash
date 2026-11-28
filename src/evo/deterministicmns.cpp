@@ -24,6 +24,8 @@
 #include <util/helpers.h>
 
 #include <immer/algorithm.hpp>
+#include <immer/map_transient.hpp>
+#include <immer/set_transient.hpp>
 #include <univalue.h>
 
 #include <algorithm>
@@ -352,13 +354,25 @@ static bool IsPenalized(const CDeterministicMNState& state)
 
 void CDeterministicMNList::DecreaseScores()
 {
-    // PoSeDecrease updates m_penalized, so walk a copy
-    const auto penalized = m_penalized;
-    for (const auto& proTxHash : penalized) {
-        const auto dmn = GetMN(proTxHash);
+    // Lowering a penalty changes no unique property, payee queue key, confirmation, consecutive payment count or
+    // simplified list entry, so of the bookkeeping in UpdateMN only m_penalized applies
+    auto map{mnMap.transient()};
+    auto penalized{m_penalized.transient()};
+    for (const auto& proTxHash : m_penalized) {
+        const auto* dmn = mnMap.find(proTxHash);
         assert(dmn != nullptr);
-        PoSeDecrease(*dmn);
+        assert((*dmn)->pdmnState->nPoSePenalty > 0 && !(*dmn)->pdmnState->IsBanned());
+        auto newState = std::make_shared<CDeterministicMNState>(*(*dmn)->pdmnState);
+        newState->nPoSePenalty--;
+        if (!IsPenalized(*newState)) {
+            penalized.erase(proTxHash);
+        }
+        auto newDmn = std::make_shared<CDeterministicMN>(**dmn);
+        newDmn->pdmnState = std::move(newState);
+        map.set(proTxHash, std::move(newDmn));
     }
+    mnMap = map.persistent();
+    m_penalized = penalized.persistent();
 }
 
 void CDeterministicMNList::PoSeDecrease(const CDeterministicMN& dmn)
