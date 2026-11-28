@@ -146,10 +146,10 @@ public:
 
     void ResetPlatformBans(const CBlock& block, const CBlockIndex& index) EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
     void DiscardDeterministicMNBlock(const uint256& block_hash);
-    /** Starts verifying, in the background, the chainlock that the coinbase of pindex carries for its parent, so that
-     *  connecting pindex finds it verified. Does nothing while the coinbase chainlocks of connected blocks are not checked. */
     /** Stops the background work; call before shutdown holds cs_main, which that work may wait for. */
     void StopWorkers();
+    /** Starts verifying, in the background, the chainlock that the coinbase of pindex carries for its parent, so that
+     *  connecting pindex finds it verified. Does nothing while the coinbase chainlocks of connected blocks are not checked. */
     void PrefetchCbTxChainlock(const CChain& chain, gsl::not_null<const CBlockIndex*> pindex)
         EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
 
