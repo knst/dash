@@ -11,7 +11,9 @@
 #include <evo/cbtx.h>
 #include <evo/specialtx.h>
 #include <hash.h>
+#include <llmq/commitment.h>
 #include <llmq/quorumsman.h>
+#include <llmq/signhash.h>
 #include <node/blockstorage.h>
 #include <saltedhasher.h>
 #include <shutdown.h>
@@ -254,6 +256,24 @@ llmq::VerifyRecSigStatus VerifyChainLock(const Consensus::Params& params, const 
 
     return llmq::VerifyRecoveredSig(llmqType, chain, qman, clsig.getHeight(), request_id, clsig.getBlockHash(),
                                     clsig.getSig());
+}
+
+std::optional<std::pair<CBLSPublicKey, uint256>> GetChainLockVerifyData(const Consensus::Params& params, const CChain& chain,
+                                                                        const llmq::CQuorumManager& qman,
+                                                                        const ChainLockSig& clsig)
+{
+    const auto llmqType = params.llmqTypeChainLocks;
+    const auto& llmq_params_opt = Params().GetLLMQ(llmqType);
+    assert(llmq_params_opt.has_value());
+    const uint256 request_id = GenSigRequestId(clsig.getHeight());
+
+    const CBlockIndex* pindexStart = WITH_LOCK(::cs_main, return llmq::SelectQuorumForSigningStartBlock(chain, clsig.getHeight()));
+    const auto quorum = llmq::SelectQuorumForSigning(llmq_params_opt.value(), qman, request_id, pindexStart);
+    if (!quorum) {
+        return std::nullopt;
+    }
+    return std::make_pair(quorum->qc->quorumPublicKey,
+                          llmq::SignHash{llmqType, quorum->qc->quorumHash, request_id, clsig.getBlockHash()}.Get());
 }
 
 llmq::VerifyRecSigStatus VerifyChainLock(const Consensus::Params& params, const llmq::CQuorumManager& qman,

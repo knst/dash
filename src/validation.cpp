@@ -76,6 +76,7 @@
 #include <instantsend/instantsend.h>
 #include <instantsend/lock.h>
 #include <key_io.h>
+#include <llmq/utils.h>
 #include <masternode/payments.h>
 #include <masternode/sync.h>
 #include <stats/client.h>
@@ -2820,9 +2821,10 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
 
     // MUST process special txes before updating UTXO to ensure consistency between mempool and block processing
     MNListUpdates mnlist_updates;
+    std::optional<CCheckQueueControl<llmq::utils::BlsCheck>> cl_control;
     if (!m_special_tx.ProcessSpecialTxsInBlock(*this, m_chain, block, pindex, special_tx_rules, view,
                                                               blockSubsidy, fJustCheck, fScriptChecks, state,
-                                                              mnlist_updates)) {
+                                                              mnlist_updates, cl_control)) {
         LogError("ConnectBlock(DASH): ProcessSpecialTxsInBlock for block %s failed with %s\n",
                      pindex->GetBlockHash().ToString(), state.ToString());
         return false;
@@ -2929,6 +2931,16 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
     if (!control.Wait()) {
         LogPrintf("ERROR: %s: CheckQueue failed\n", __func__);
         return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "block-validation-failed");
+    }
+    if (cl_control.has_value()) {
+        static SteadyClock::duration time_cl_wait{};
+        const auto time_3_1{SteadyClock::now()};
+        if (!cl_control->Wait()) {
+            return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-cbtx-invalid-clsig");
+        }
+        time_cl_wait += SteadyClock::now() - time_3_1;
+        LogPrint(BCLog::BENCHMARK, "      - Wait for CbTx chainlock: %.2fms [%.2fs]\n",
+                 Ticks<MillisecondsDouble>(SteadyClock::now() - time_3_1), Ticks<SecondsDouble>(time_cl_wait));
     }
     const auto time_4{SteadyClock::now()};
     m_chainman.time_verify += time_4 - time_2;
@@ -5318,10 +5330,12 @@ bool Chainstate::RollforwardBlock(const CBlockIndex* pindex, CCoinsViewCache& in
     BlockValidationState state;
     const CAmount blockSubsidy = GetBlockSubsidy(pindex, m_chainman.GetConsensus());
     MNListUpdates mnlist_updates;
+    std::optional<CCheckQueueControl<llmq::utils::BlsCheck>> cl_control;
     if (!m_special_tx.ProcessSpecialTxsInBlock(*this, m_chain, block, pindex,
                                                               GetSpecialTxRules(pindex->pprev, m_chainman), inputs,
                                                               blockSubsidy, /*fJustCheck=*/false,
-                                                              /*fCheckCbTxMerkleRoots=*/false, state, mnlist_updates)) {
+                                                              /*fCheckCbTxMerkleRoots=*/false, state, mnlist_updates,
+                                                              cl_control)) {
         LogError("RollforwardBlock(DASH): ProcessSpecialTxsInBlock for block %s failed with %s\n",
             pindex->GetBlockHash().ToString(), state.ToString());
         return false;

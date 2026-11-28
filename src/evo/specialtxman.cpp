@@ -22,6 +22,7 @@
 #include <messagesigner.h>
 
 #include <chainparams.h>
+#include <checkqueue.h>
 #include <coins.h>
 #include <common/system.h>
 #include <consensus/amount.h>
@@ -47,11 +48,16 @@ CSpecialTxProcessor::CSpecialTxProcessor(CEvoDB& evodb, CDeterministicMNManager&
     m_consensus_params{consensus_params},
     m_notifications{notifications},
     m_chainlocks{chainlocks},
-    m_qman{qman}
+    m_qman{qman},
+    m_cl_queue{std::make_unique<CCheckQueue<llmq::utils::BlsCheck>>(/*nBatchSizeIn=*/1)}
 {
+    m_cl_queue->StartWorkerThreads(1);
 }
 
-CSpecialTxProcessor::~CSpecialTxProcessor() = default;
+CSpecialTxProcessor::~CSpecialTxProcessor()
+{
+    m_cl_queue->StopWorkerThreads();
+}
 
 static bool AddNetInfoEntries(const std::shared_ptr<NetInfoInterface>& net_info, NetInfoPurpose purpose,
                               const NetInfoList& entries, BlockValidationState& state)
@@ -149,7 +155,8 @@ static bool ApplyProUpServTx(CDeterministicMNState& state_mn, const CProUpServTx
 
 bool CheckCbTxBestChainlock(const CCbTx& cbTx, const CBlockIndex* pindex, const Consensus::Params& consensus_params,
                             const node::BlockManager& blockman, const CChain& chain, const llmq::CQuorumManager& qman,
-                            const chainlock::Chainlocks& chainlocks, BlockValidationState& state)
+                            const chainlock::Chainlocks& chainlocks, BlockValidationState& state,
+                            CCheckQueueControl<llmq::utils::BlsCheck>* cl_control)
 {
     if (cbTx.nVersion < CCbTx::Version::CLSIG_AND_BALANCE) {
         return true;
@@ -224,6 +231,21 @@ bool CheckCbTxBestChainlock(const CCbTx& cbTx, const CBlockIndex* pindex, const 
         }
         uint256 curBlockCoinbaseCLBlockHash = pAncestor->GetBlockHash();
         chainlock::ChainLockSig clsig{curBlockCoinbaseCLHeight, curBlockCoinbaseCLBlockHash, cbtx_sig};
+        if (cl_control != nullptr) {
+            const auto verify_data{chainlock::GetChainLockVerifyData(consensus_params, chain, qman, clsig)};
+            if (!verify_data.has_value()) {
+                return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-cbtx-invalid-clsig");
+            }
+            std::vector<llmq::utils::BlsCheck> checks;
+            checks.emplace_back(cbtx_sig, std::vector<CBLSPublicKey>{verify_data->first}, verify_data->second,
+                                strprintf("CheckCbTxBestChainlock -- invalid chainlock signature in the coinbase of %s",
+                                          pindex->GetBlockHash().ToString()),
+                                BLSScheme::Basic);
+            cl_control->Add(std::move(checks));
+            // Not verified yet: a child carrying this signature over verifies it again
+            WITH_LOCK(cached_mutex, cached.emplace(pindex, cbtx_sig, cbTx.bestCLHeightDiff, /*verified_here=*/false));
+            return true;
+        }
         llmq::VerifyRecSigStatus ret = chainlock::VerifyChainLock(consensus_params, chain, qman, clsig);
         if (ret != llmq::VerifyRecSigStatus::Valid) {
             return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-cbtx-invalid-clsig");
@@ -897,7 +919,8 @@ bool CSpecialTxProcessor::ProcessSpecialTxsInBlock(Chainstate& chainstate, const
                                                    const CBlockIndex* pindex, SpecialTxRules rules,
                                                    const CCoinsViewCache& view, CAmount blockSubsidy, bool fJustCheck,
                                                    bool fCheckCbTxMerkleRoots, BlockValidationState& state,
-                                                   MNListUpdates& updatesRet)
+                                                   MNListUpdates& updatesRet,
+                                                   std::optional<CCheckQueueControl<llmq::utils::BlsCheck>>& cl_control)
 {
     AssertLockHeld(::cs_main);
 
@@ -942,6 +965,22 @@ bool CSpecialTxProcessor::ProcessSpecialTxsInBlock(Chainstate& chainstate, const
         LogPrint(BCLog::BENCHMARK, "      - GetTxPayload: %.2fms [%.2fs]\n", Ticks<MillisecondsDouble>(nTime2 - nTime1),
                  Ticks<SecondsDouble>(nTimePayload));
 
+        SteadyClock::duration nTimeCL{};
+        if (opt_cbTx.has_value()) {
+            // Queued first, so that the pairing overlaps the rest of the block's validation
+            static SteadyClock::duration nTimeCbTxCL{};
+            cl_control.emplace(m_cl_queue.get());
+            if (!CheckCbTxBestChainlock(*opt_cbTx, pindex, m_consensus_params, m_blockman, chain, m_qman, m_chainlocks,
+                                        state, &*cl_control)) {
+                // pass the state returned by the function above
+                return false;
+            }
+            nTimeCL = SteadyClock::now() - nTime2;
+            nTimeCbTxCL += nTimeCL;
+            LogPrint(BCLog::BENCHMARK, "      - CheckCbTxBestChainlock: %.2fms [%.2fs]\n",
+                     Ticks<MillisecondsDouble>(nTimeCL), Ticks<SecondsDouble>(nTimeCbTxCL));
+        }
+
         CRangesSet indexes;
         if (DeploymentActiveAt(*pindex, m_consensus_params, Consensus::DEPLOYMENT_V20)) {
             CCreditPool creditPool{m_cpoolman->GetCreditPool(pindex->pprev)};
@@ -975,8 +1014,8 @@ bool CSpecialTxProcessor::ProcessSpecialTxsInBlock(Chainstate& chainstate, const
         }
 
         const auto nTime3{SteadyClock::now()};
-        nTimeLoop += nTime3 - nTime2;
-        LogPrint(BCLog::BENCHMARK, "      - Loop: %.2fms [%.2fs]\n", Ticks<MillisecondsDouble>(nTime3 - nTime2), Ticks<SecondsDouble>(nTimeLoop));
+        nTimeLoop += nTime3 - nTime2 - nTimeCL;
+        LogPrint(BCLog::BENCHMARK, "      - Loop: %.2fms [%.2fs]\n", Ticks<MillisecondsDouble>(nTime3 - nTime2 - nTimeCL), Ticks<SecondsDouble>(nTimeLoop));
 
         if (opt_cbTx.has_value()) {
             if (!CheckCreditPoolDiffForBlock(block, pindex, *opt_cbTx, blockSubsidy, state)) {
@@ -1053,7 +1092,6 @@ bool CSpecialTxProcessor::ProcessSpecialTxsInBlock(Chainstate& chainstate, const
 
         if (opt_cbTx.has_value()) {
             static SteadyClock::duration nTimeMerkleQuorums{};
-            static SteadyClock::duration nTimeCbTxCL{};
             const auto nTime6_1{nTime6};
 
             if (opt_cbTx->nVersion >= CCbTx::Version::MERKLE_ROOT_QUORUMS) {
@@ -1072,16 +1110,6 @@ bool CSpecialTxProcessor::ProcessSpecialTxsInBlock(Chainstate& chainstate, const
 
             LogPrint(BCLog::BENCHMARK, "      - CalcCbTxMerkleRootQuorums: %.2fms [%.2fs]\n",
                      Ticks<MillisecondsDouble>(nTime6_2 - nTime6_1), Ticks<SecondsDouble>(nTimeMerkleQuorums));
-
-            if (!CheckCbTxBestChainlock(*opt_cbTx, pindex, m_consensus_params, m_blockman, chain, m_qman, m_chainlocks, state)) {
-                // pass the state returned by the function above
-                return false;
-            }
-
-            const auto nTime6_3{SteadyClock::now()};
-            nTimeCbTxCL += nTime6_3 - nTime6_2;
-            LogPrint(BCLog::BENCHMARK, "      - CheckCbTxBestChainlock: %.2fms [%.2fs]\n",
-                     Ticks<MillisecondsDouble>(nTime6_3 - nTime6_2), Ticks<SecondsDouble>(nTimeCbTxCL));
         }
 
         const auto nTime7{SteadyClock::now()};

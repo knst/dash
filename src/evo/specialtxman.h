@@ -34,6 +34,10 @@ class CMNHFManager;
 class TxValidationState;
 class uint256;
 struct MNListUpdates;
+template <typename T>
+class CCheckQueue;
+template <typename T>
+class CCheckQueueControl;
 
 namespace chainlock {
 class Chainlocks;
@@ -46,6 +50,9 @@ namespace llmq {
 class CQuorumBlockProcessor;
 class CQuorumManager;
 class CQuorumSnapshotManager;
+namespace utils {
+struct BlsCheck;
+} // namespace utils
 } // namespace llmq
 namespace node {
 class BlockManager;
@@ -82,6 +89,8 @@ private:
     kernel::Notifications& m_notifications;
     const chainlock::Chainlocks& m_chainlocks;
     const llmq::CQuorumManager& m_qman;
+    //! Verifies the coinbase chainlock signature while the rest of the block is connected
+    const std::unique_ptr<CCheckQueue<llmq::utils::BlsCheck>> m_cl_queue;
 
 public:
     explicit CSpecialTxProcessor(CEvoDB& evodb, CDeterministicMNManager& dmnman,
@@ -95,10 +104,12 @@ public:
     bool CheckSpecialTx(const CTransaction& tx, const CBlockIndex* pindexPrev, SpecialTxRules rules,
                         const CCoinsViewCache& view, bool check_sigs, TxValidationState& state)
         EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
+    /** cl_control receives the queued coinbase chainlock check: the block is valid only if its Wait() succeeds. */
     bool ProcessSpecialTxsInBlock(Chainstate& chainstate, const CChain& chain, const CBlock& block,
                                   const CBlockIndex* pindex, SpecialTxRules rules, const CCoinsViewCache& view,
                                   CAmount blockSubsidy, bool fJustCheck, bool fCheckCbTxMerkleRoots,
-                                  BlockValidationState& state, MNListUpdates& updatesRet)
+                                  BlockValidationState& state, MNListUpdates& updatesRet,
+                                  std::optional<CCheckQueueControl<llmq::utils::BlsCheck>>& cl_control)
         EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
     bool UndoSpecialTxsInBlock(const Chainstate& chainstate, const CBlock& block, const CBlockIndex* pindex, MNListUpdates& updatesRet)
         EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
@@ -196,10 +207,12 @@ std::optional<ProTx> GetValidatedPayload(const CTransaction& tx, gsl::not_null<c
                                          const Consensus::Params& consensus_params, bool is_v24_active,
                                          TxValidationState& state);
 
-/** Validates the bestCLSignature / bestCLHeightDiff fields embedded in a CbTx payload. */
+/** Validates the bestCLSignature / bestCLHeightDiff fields embedded in a CbTx payload. With cl_control, a signature
+ *  that needs verifying is added to it instead of being verified here. */
 bool CheckCbTxBestChainlock(const CCbTx& cbTx, const CBlockIndex* pindex, const Consensus::Params& consensus_params,
                             const node::BlockManager& blockman, const CChain& chain, const llmq::CQuorumManager& qman,
-                            const chainlock::Chainlocks& chainlocks, BlockValidationState& state);
+                            const chainlock::Chainlocks& chainlocks, BlockValidationState& state,
+                            CCheckQueueControl<llmq::utils::BlsCheck>* cl_control = nullptr);
 
 bool CheckProRegTx(const CTransaction& tx, gsl::not_null<const CBlockIndex*> pindexPrev, CDeterministicMNManager& dmnman,
                    const CCoinsViewCache& view, const Consensus::Params& consensus_params, SpecialTxRules rules,

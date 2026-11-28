@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <map>
 #include <optional>
+#include <utility>
 
 class CChain;
 class CBlockIndex;
@@ -73,6 +74,10 @@ llmq::VerifyRecSigStatus VerifyChainLock(const Consensus::Params& params, const 
                                          const llmq::CQuorumManager& qman, const ChainLockSig& clsig);
 llmq::VerifyRecSigStatus VerifyChainLock(const Consensus::Params& params, const llmq::CQuorumManager& qman,
                                          const ChainLockSig& clsig, const CBlockIndex* pindexStart);
+/** The quorum public key and sign hash VerifyChainLock checks clsig against, or nullopt if no quorum can have signed it. */
+std::optional<std::pair<CBLSPublicKey, uint256>> GetChainLockVerifyData(const Consensus::Params& params, const CChain& chain,
+                                                                        const llmq::CQuorumManager& qman,
+                                                                        const ChainLockSig& clsig);
 } // namespace chainlock
 
 #endif // BITCOIN_CHAINLOCK_CLSIG_H
