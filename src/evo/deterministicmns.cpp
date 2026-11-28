@@ -546,6 +546,7 @@ void CDeterministicMNList::AddMN(const CDeterministicMNCPtr& dmn, bool fBumpTota
 
     mnMap = mnMap.set(dmn->proTxHash, dmn);
     mnInternalIdMap = mnInternalIdMap.set(dmn->GetInternalId(), dmn->proTxHash);
+    m_collaterals = m_collaterals.insert(dmn->collateralOutpoint);
     if (dmn->pdmnState->confirmedHash.IsNull()) {
         m_unconfirmed = m_unconfirmed.insert(dmn->proTxHash);
     }
@@ -750,6 +751,7 @@ void CDeterministicMNList::RemoveMN(const uint256& proTxHash)
     m_unconfirmed = m_unconfirmed.erase(proTxHash);
     m_penalized = m_penalized.erase(proTxHash);
     m_consecutively_paid = m_consecutively_paid.erase(proTxHash);
+    m_collaterals = m_collaterals.erase(dmn->collateralOutpoint);
     if (!dmn->pdmnState->IsBanned()) {
         PayeeQueueErase(PayeeKeyOf(*dmn));
     }
