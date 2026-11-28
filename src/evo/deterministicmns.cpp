@@ -907,7 +907,7 @@ bool CDeterministicMNManager::ProcessBlock(gsl::not_null<const CBlockIndex*> pin
 
     updatesRet.old_list = oldList;
     updatesRet.new_list = newList;
-    updatesRet.diff = diff;
+    updatesRet.diff = std::move(diff);
 
     if (::g_stats_client->active()) {
         const auto counts{newList.GetCounts()};
