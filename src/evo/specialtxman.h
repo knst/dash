@@ -97,6 +97,13 @@ private:
     //! Computes the quorum members of rotation cycles that begin at a connected block
     const std::unique_ptr<SpecialTxWorker> m_members_worker;
     const CBlockIndex* m_connect_target GUARDED_BY(::cs_main){nullptr};
+    //! The worker that frees the lists dropped from m_dmnman's cache, cleared when this processor goes away
+    struct ListDestroyer {
+        Mutex mutex;
+        SpecialTxWorker* worker GUARDED_BY(mutex);
+        explicit ListDestroyer(SpecialTxWorker* w) : worker{w} {}
+    };
+    const std::shared_ptr<ListDestroyer> m_list_destroyer;
 
 public:
     explicit CSpecialTxProcessor(CEvoDB& evodb, CDeterministicMNManager& dmnman,

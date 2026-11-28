@@ -24,6 +24,7 @@
 #include <immer/set.hpp>
 
 #include <algorithm>
+#include <functional>
 #include <limits>
 #include <numeric>
 #include <stdexcept>
@@ -860,6 +861,8 @@ private:
     static constexpr int CLEANUP_INTERVAL{8};
     int m_cleanup_height GUARDED_BY(cs) {-1};
     size_t m_cleanup_size GUARDED_BY(cs) {0};
+    //! Destroys the lists CleanupCache() drops, if set; otherwise they are destroyed in place
+    std::function<void(std::vector<CDeterministicMNList>&&)> m_destroy_lists GUARDED_BY(cs);
     const CBlockIndex* m_initial_snapshot_index GUARDED_BY(cs) {nullptr};
 
 public:
@@ -936,6 +939,13 @@ public:
 
 private:
     void CleanupCache(int nHeight) EXCLUSIVE_LOCKS_REQUIRED(cs);
+
+public:
+    /** Hands the lists dropped from the cache to destroy_lists, e.g. to free them off the connecting thread. */
+    void SetListDestroyer(std::function<void(std::vector<CDeterministicMNList>&&)> destroy_lists)
+        EXCLUSIVE_LOCKS_REQUIRED(!cs);
+
+private:
     CDeterministicMNList GetListForBlockInternal(gsl::not_null<const CBlockIndex*> pindex) EXCLUSIVE_LOCKS_REQUIRED(cs);
 
     // Helper methods for RecalculateAndRepairDiffs

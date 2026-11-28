@@ -1086,6 +1086,12 @@ bool CDeterministicMNManager::IsProTxWithCollateral(const CTransactionRef& tx, u
     return true;
 }
 
+void CDeterministicMNManager::SetListDestroyer(std::function<void(std::vector<CDeterministicMNList>&&)> destroy_lists)
+{
+    LOCK(cs);
+    m_destroy_lists = std::move(destroy_lists);
+}
+
 void CDeterministicMNManager::CleanupCache(int nHeight)
 {
     AssertLockHeld(cs);
@@ -1113,9 +1119,13 @@ void CDeterministicMNManager::CleanupCache(int nHeight)
         // none of the above, drop it
         toDeleteLists.emplace_back(p.first);
     }
+    std::vector<CDeterministicMNList> dropped;
+    dropped.reserve(toDeleteLists.size());
     for (const auto& h : toDeleteLists) {
-        mnListsCache.erase(h);
+        auto node{mnListsCache.extract(h)};
+        if (!node.empty()) dropped.push_back(std::move(node.mapped()));
     }
+    if (m_destroy_lists && !dropped.empty()) m_destroy_lists(std::move(dropped));
     for (const auto& p : mnListDiffsCache) {
         if (p.second.nHeight + LIST_DIFFS_CACHE_SIZE < nHeight) {
             toDeleteDiffs.emplace_back(p.first);
