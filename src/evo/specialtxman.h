@@ -31,6 +31,7 @@ class CTransaction;
 class ChainstateManager;
 class Chainstate;
 class CMNHFManager;
+class SpecialTxWorker;
 class TxValidationState;
 class uint256;
 struct MNListUpdates;
@@ -91,6 +92,8 @@ private:
     const llmq::CQuorumManager& m_qman;
     //! Verifies the coinbase chainlock signature while the rest of the block is connected
     const std::unique_ptr<CCheckQueue<llmq::utils::BlsCheck>> m_cl_queue;
+    //! Runs work for blocks that connect next, such as verifying their coinbase chainlocks
+    const std::unique_ptr<SpecialTxWorker> m_worker;
 
 public:
     explicit CSpecialTxProcessor(CEvoDB& evodb, CDeterministicMNManager& dmnman,
@@ -141,6 +144,10 @@ public:
 
     void ResetPlatformBans(const CBlock& block, const CBlockIndex& index) EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
     void DiscardDeterministicMNBlock(const uint256& block_hash);
+    /** Starts verifying, in the background, the chainlock that the coinbase of pindex carries for its parent, so that
+     *  connecting pindex finds it verified. Does nothing while the coinbase chainlocks of connected blocks are not checked. */
+    void PrefetchCbTxChainlock(const CChain& chain, gsl::not_null<const CBlockIndex*> pindex)
+        EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
 
 private:
     friend class CMNListBuilder;

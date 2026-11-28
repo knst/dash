@@ -15,12 +15,14 @@
 #include <evo/netinfo.h>
 #include <evo/sharedcollateral.h>
 #include <evo/simplifiedmns.h>
+#include <evo/specialtx.h>
 #include <llmq/blockprocessor.h>
 #include <llmq/commitment.h>
 #include <llmq/quorumsman.h>
 #include <llmq/utils.h>
 #include <messagesigner.h>
 
+#include <chain.h>
 #include <chainparams.h>
 #include <checkqueue.h>
 #include <coins.h>
@@ -28,9 +30,121 @@
 #include <consensus/amount.h>
 #include <consensus/validation.h>
 #include <deploymentstatus.h>
+#include <flatfile.h>
 #include <hash.h>
+#include <node/blockstorage.h>
 #include <primitives/block.h>
+#include <util/thread.h>
 #include <util/time.h>
+
+#include <algorithm>
+#include <atomic>
+#include <condition_variable>
+#include <deque>
+#include <functional>
+#include <thread>
+
+namespace {
+//! A coinbase chainlock signature that passed VerifyInsecure against this quorum key and sign hash
+struct VerifiedChainlock {
+    CBLSPublicKey pubkey;
+    uint256 sign_hash;
+    CBLSSignature sig;
+};
+Mutex g_verified_chainlocks_mutex;
+std::deque<VerifiedChainlock> g_verified_chainlocks GUARDED_BY(g_verified_chainlocks_mutex);
+
+void AddVerifiedChainlock(VerifiedChainlock entry)
+{
+    LOCK(g_verified_chainlocks_mutex);
+    if (g_verified_chainlocks.size() >= 16) g_verified_chainlocks.pop_front();
+    g_verified_chainlocks.push_back(std::move(entry));
+}
+
+bool IsVerifiedChainlock(const CBLSPublicKey& pubkey, const uint256& sign_hash, const CBLSSignature& sig)
+{
+    LOCK(g_verified_chainlocks_mutex);
+    return std::ranges::any_of(g_verified_chainlocks, [&](const VerifiedChainlock& entry) {
+        return entry.sign_hash == sign_hash && entry.sig == sig && entry.pubkey == pubkey;
+    });
+}
+} // namespace
+
+class SpecialTxWorker
+{
+public:
+    //! Set while connected blocks have their coinbase chainlocks checked
+    std::atomic<bool> m_prefetch_chainlocks{false};
+
+    SpecialTxWorker() :
+        m_thread{&util::TraceThread, "evoworker", [this] { Run(); }}
+    {
+    }
+
+    ~SpecialTxWorker()
+    {
+        WITH_LOCK(m_mutex, m_stop = true);
+        m_cv.notify_one();
+        m_thread.join();
+    }
+
+    //! Whether block_hash was not posted recently; it counts as posted from now on
+    bool Claim(const uint256& block_hash)
+    {
+        LOCK(m_mutex);
+        if (std::ranges::find(m_posted, block_hash) != m_posted.end()) return false;
+        if (m_posted.size() >= 8) m_posted.pop_front();
+        m_posted.push_back(block_hash);
+        return true;
+    }
+
+    void Post(std::function<void()> job)
+    {
+        {
+            LOCK(m_mutex);
+            if (m_jobs.size() >= 8) m_jobs.pop_front();
+            m_jobs.push_back(std::move(job));
+        }
+        m_cv.notify_one();
+    }
+
+private:
+    Mutex m_mutex;
+    std::condition_variable m_cv;
+    std::deque<std::function<void()>> m_jobs GUARDED_BY(m_mutex);
+    std::deque<uint256> m_posted GUARDED_BY(m_mutex);
+    bool m_stop GUARDED_BY(m_mutex){false};
+    std::thread m_thread;
+
+    void Run()
+    {
+        while (true) {
+            std::function<void()> job;
+            {
+                WAIT_LOCK(m_mutex, lock);
+                m_cv.wait(lock, [&]() EXCLUSIVE_LOCKS_REQUIRED(m_mutex) { return m_stop || !m_jobs.empty(); });
+                if (m_stop) return;
+                job = std::move(m_jobs.front());
+                m_jobs.pop_front();
+            }
+            job();
+        }
+    }
+};
+
+//! Verifies the chainlock that the coinbase of the block at pos carries for its parent
+static void VerifyCoinbaseChainlock(const node::BlockManager& blockman, const FlatFilePos& pos,
+                                    const uint256& block_hash, const CBLSPublicKey& pubkey, const uint256& sign_hash)
+{
+    CBlock block;
+    if (blockman.ReadBlockFromDisk(block, pos) != block_hash || block.vtx.empty()) return;
+    const auto opt_cbTx{GetTxPayload<CCbTx>(*block.vtx[0], /*assert_type=*/false)};
+    if (!opt_cbTx || opt_cbTx->nVersion < CCbTx::Version::CLSIG_AND_BALANCE || opt_cbTx->bestCLHeightDiff != 0) return;
+    const CBLSSignature sig{opt_cbTx->bestCLSignature.Get()};
+    if (sig.IsValid() && sig.VerifyInsecure(pubkey, sign_hash, BLSScheme::Basic)) {
+        AddVerifiedChainlock({pubkey, sign_hash, sig});
+    }
+}
 
 CSpecialTxProcessor::CSpecialTxProcessor(CEvoDB& evodb, CDeterministicMNManager& dmnman,
                                          llmq::CQuorumBlockProcessor& qblockman, llmq::CQuorumSnapshotManager& qsnapman,
@@ -49,7 +163,8 @@ CSpecialTxProcessor::CSpecialTxProcessor(CEvoDB& evodb, CDeterministicMNManager&
     m_notifications{notifications},
     m_chainlocks{chainlocks},
     m_qman{qman},
-    m_cl_queue{std::make_unique<CCheckQueue<llmq::utils::BlsCheck>>(/*nBatchSizeIn=*/1)}
+    m_cl_queue{std::make_unique<CCheckQueue<llmq::utils::BlsCheck>>(/*nBatchSizeIn=*/1)},
+    m_worker{std::make_unique<SpecialTxWorker>()}
 {
     m_cl_queue->StartWorkerThreads(1);
 }
@@ -235,6 +350,10 @@ bool CheckCbTxBestChainlock(const CCbTx& cbTx, const CBlockIndex* pindex, const 
             const auto verify_data{chainlock::GetChainLockVerifyData(consensus_params, chain, qman, clsig)};
             if (!verify_data.has_value()) {
                 return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-cbtx-invalid-clsig");
+            }
+            if (IsVerifiedChainlock(verify_data->first, verify_data->second, cbtx_sig)) {
+                WITH_LOCK(cached_mutex, cached.emplace(pindex, cbtx_sig, cbTx.bestCLHeightDiff, /*verified_here=*/true));
+                return true;
             }
             std::vector<llmq::utils::BlsCheck> checks;
             checks.emplace_back(cbtx_sig, std::vector<CBLSPublicKey>{verify_data->first}, verify_data->second,
@@ -915,6 +1034,22 @@ void CSpecialTxProcessor::ResetPlatformBans(const CBlock& block, const CBlockInd
 
 void CSpecialTxProcessor::DiscardDeterministicMNBlock(const uint256& block_hash) { m_dmnman.DiscardBlock(block_hash); }
 
+void CSpecialTxProcessor::PrefetchCbTxChainlock(const CChain& chain, gsl::not_null<const CBlockIndex*> pindex)
+{
+    AssertLockHeld(::cs_main);
+    if (!m_worker->m_prefetch_chainlocks || pindex->pprev == nullptr || !(pindex->nStatus & BLOCK_HAVE_DATA) ||
+        !m_worker->Claim(pindex->GetBlockHash())) {
+        return;
+    }
+    const chainlock::ChainLockSig clsig{pindex->pprev->nHeight, pindex->pprev->GetBlockHash(), CBLSSignature{}};
+    auto verify_data{chainlock::GetChainLockVerifyData(m_consensus_params, chain, m_qman, clsig)};
+    if (!verify_data.has_value()) return;
+    m_worker->Post([&blockman = m_blockman, pos = pindex->GetBlockPos(), block_hash = pindex->GetBlockHash(),
+                           pubkey = std::move(verify_data->first), sign_hash = verify_data->second] {
+        VerifyCoinbaseChainlock(blockman, pos, block_hash, pubkey, sign_hash);
+    });
+}
+
 bool CSpecialTxProcessor::ProcessSpecialTxsInBlock(Chainstate& chainstate, const CChain& chain, const CBlock& block,
                                                    const CBlockIndex* pindex, SpecialTxRules rules,
                                                    const CCoinsViewCache& view, CAmount blockSubsidy, bool fJustCheck,
@@ -965,6 +1100,7 @@ bool CSpecialTxProcessor::ProcessSpecialTxsInBlock(Chainstate& chainstate, const
         LogPrint(BCLog::BENCHMARK, "      - GetTxPayload: %.2fms [%.2fs]\n", Ticks<MillisecondsDouble>(nTime2 - nTime1),
                  Ticks<SecondsDouble>(nTimePayload));
 
+        if (!fJustCheck) m_worker->m_prefetch_chainlocks = fCheckCbTxMerkleRoots;
         SteadyClock::duration nTimeCL{};
         if (opt_cbTx.has_value()) {
             // Queued first, so that the pairing overlaps the rest of the block's validation

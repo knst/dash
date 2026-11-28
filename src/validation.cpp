@@ -3779,6 +3779,9 @@ bool Chainstate::ActivateBestChainStep(BlockValidationState& state, CBlockIndex*
 
         // Connect new blocks.
         for (CBlockIndex* pindexConnect : vpindexToConnect | std::views::reverse) {
+            for (int height = pindexConnect->nHeight + 1; height <= std::min(pindexConnect->nHeight + 3, pindexMostWork->nHeight); ++height) {
+                m_special_tx.PrefetchCbTxChainlock(m_chain, pindexMostWork->GetAncestor(height));
+            }
             if (!ConnectTip(state, pindexConnect, pindexConnect == pindexMostWork ? pblock : std::shared_ptr<const CBlock>(), connectTrace, disconnectpool)) {
                 if (state.IsInvalid()) {
                     // The block violates a consensus rule.
