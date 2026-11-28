@@ -36,12 +36,14 @@
 #include <primitives/block.h>
 #include <util/thread.h>
 #include <util/time.h>
+#include <validation.h>
 
 #include <algorithm>
 #include <atomic>
 #include <condition_variable>
 #include <deque>
 #include <functional>
+#include <string_view>
 #include <thread>
 
 namespace {
@@ -76,16 +78,18 @@ public:
     //! Set while connected blocks have their coinbase chainlocks checked
     std::atomic<bool> m_prefetch_chainlocks{false};
 
-    SpecialTxWorker() :
-        m_thread{&util::TraceThread, "evoworker", [this] { Run(); }}
+    explicit SpecialTxWorker(std::string_view thread_name) :
+        m_thread{&util::TraceThread, thread_name, [this] { Run(); }}
     {
     }
 
-    ~SpecialTxWorker()
+    ~SpecialTxWorker() { Stop(); }
+
+    void Stop()
     {
         WITH_LOCK(m_mutex, m_stop = true);
         m_cv.notify_one();
-        m_thread.join();
+        if (m_thread.joinable()) m_thread.join();
     }
 
     //! Whether block_hash was not posted recently; it counts as posted from now on
@@ -123,11 +127,16 @@ private:
             {
                 WAIT_LOCK(m_mutex, lock);
                 m_cv.wait(lock, [&]() EXCLUSIVE_LOCKS_REQUIRED(m_mutex) { return m_stop || !m_jobs.empty(); });
-                if (m_stop) return;
+                // Finish the posted jobs before stopping: a quorum member job stores a snapshot
+                if (m_jobs.empty()) return;
                 job = std::move(m_jobs.front());
                 m_jobs.pop_front();
             }
-            job();
+            try {
+                job();
+            } catch (const std::exception& e) {
+                LogPrintf("SpecialTxWorker -- job failed: %s\n", e.what());
+            }
         }
     }
 };
@@ -164,7 +173,8 @@ CSpecialTxProcessor::CSpecialTxProcessor(CEvoDB& evodb, CDeterministicMNManager&
     m_chainlocks{chainlocks},
     m_qman{qman},
     m_cl_queue{std::make_unique<CCheckQueue<llmq::utils::BlsCheck>>(/*nBatchSizeIn=*/1)},
-    m_worker{std::make_unique<SpecialTxWorker>()}
+    m_worker{std::make_unique<SpecialTxWorker>("evoworker")},
+    m_members_worker{std::make_unique<SpecialTxWorker>("evomembers")}
 {
     m_cl_queue->StartWorkerThreads(1);
 }
@@ -1034,6 +1044,12 @@ void CSpecialTxProcessor::ResetPlatformBans(const CBlock& block, const CBlockInd
 
 void CSpecialTxProcessor::DiscardDeterministicMNBlock(const uint256& block_hash) { m_dmnman.DiscardBlock(block_hash); }
 
+void CSpecialTxProcessor::StopWorkers()
+{
+    m_members_worker->Stop();
+    m_worker->Stop();
+}
+
 void CSpecialTxProcessor::PrefetchCbTxChainlock(const CChain& chain, gsl::not_null<const CBlockIndex*> pindex)
 {
     AssertLockHeld(::cs_main);
@@ -1169,6 +1185,16 @@ bool CSpecialTxProcessor::ProcessSpecialTxsInBlock(Chainstate& chainstate, const
         nTimeCreditPool += nTime4 - nTime3;
         LogPrint(BCLog::BENCHMARK, "      - CheckCreditPoolDiffForBlock: %.2fms [%.2fs]\n", Ticks<MillisecondsDouble>(nTime4 - nTime3),
                  Ticks<SecondsDouble>(nTimeCreditPool));
+
+        if (!fJustCheck && !m_chainman.IsSnapshotActive()) {
+            // Start on the quarters of a rotation cycle that begins here; m_qblockman.ProcessBlock requires them a
+            // fixed number of blocks later
+            for (const Consensus::LLMQParams& params : llmq::GetEnabledQuorumParams(m_chainman, pindex->pprev)) {
+                if (pindex->nHeight % params.dkgInterval != 0 || !llmq::IsQuorumRotationEnabled(params, pindex)) continue;
+                m_members_worker->Post([util_params = llmq::UtilParameters{m_dmnman, m_qsnapman, m_chainman, pindex},
+                                        llmq_type = params.type] { llmq::utils::GetAllQuorumMembers(llmq_type, util_params); });
+            }
+        }
 
         if (!m_qblockman.ProcessBlock(chainstate, block, pindex, state, fJustCheck, fCheckCbTxMerkleRoots)) {
             // pass the state returned by the function above

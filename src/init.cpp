@@ -373,6 +373,11 @@ void PrepareShutdown(NodeContext& node)
     // scheduler, threadGroup and load block thread.
     if (node.scheduler) node.scheduler->stop();
     if (node.chainman && node.chainman->m_thread_load.joinable()) node.chainman->m_thread_load.join();
+    if (node.chainman) {
+        for (Chainstate* chainstate : node.chainman->GetAll()) {
+            chainstate->Evo().special_tx->StopWorkers();
+        }
+    }
 
     // After there are no more peers/RPC left to give us new data which may generate
     // CValidationInterface callbacks, flush them...

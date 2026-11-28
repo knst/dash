@@ -43,6 +43,29 @@ static void PreComputeQuorumMembers(CDeterministicMNManager& dmnman, llmq::CQuor
     }
 }
 
+// With a single chainstate, the quarters of a rotation cycle are computed in the background when its base block
+// connects. Requiring them when the cycle's mining window starts stores the cycle's snapshot, which the next cycles
+// are built on, at a fixed point of the chain, well before the work block of the next cycle. Only for a cycle whose
+// base block this chainstate connected.
+static void EnsureRotatedQuorumMembers(CDeterministicMNManager& dmnman, llmq::CQuorumSnapshotManager& qsnapman,
+                                       const ChainstateManager& chainman, gsl::not_null<const CBlockIndex*> pindex,
+                                       const CBlockIndex* snapshot_base)
+{
+    for (const Consensus::LLMQParams& params : chainman.GetConsensus().llmqs) {
+        const int base_height{pindex->nHeight - params.dkgMiningWindowStart};
+        if (!params.useRotation || base_height <= 0 || base_height % params.dkgInterval != 0 ||
+            (snapshot_base != nullptr && base_height <= snapshot_base->nHeight)) {
+            continue;
+        }
+        const CBlockIndex* base_index{pindex->GetAncestor(base_height)};
+        if (!chainman.IsQuorumTypeEnabled(params.type, base_index->pprev) ||
+            !llmq::IsQuorumRotationEnabled(params, base_index)) {
+            continue;
+        }
+        llmq::utils::GetAllQuorumMembers(params.type, {dmnman, qsnapman, chainman, base_index});
+    }
+}
+
 namespace llmq
 {
 static const std::string DB_MINED_COMMITMENT = "q_mc";
@@ -200,7 +223,10 @@ bool CQuorumBlockProcessor::ProcessBlock(Chainstate& chainstate, const CBlock& b
         return true;
     }
 
-    PreComputeQuorumMembers(m_dmnman, m_qsnapman, m_chainman, pindex, /*reset_cache=*/false);
+    if (m_chainman.IsSnapshotActive()) {
+        PreComputeQuorumMembers(m_dmnman, m_qsnapman, m_chainman, pindex, /*reset_cache=*/false);
+    }
+    EnsureRotatedQuorumMembers(m_dmnman, m_qsnapman, m_chainman, pindex, chainstate.SnapshotBase());
 
     std::multimap<Consensus::LLMQType, CFinalCommitment> qcs;
     if (!GetCommitmentsFromBlock(block, pindex, qcs, state)) {

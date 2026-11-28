@@ -213,6 +213,13 @@ class LLMQQuorumRotationTest(DashTestFramework):
 
         self.test_duplicate_rotated_commitment(quorum_info_3_0, llmq_type)
 
+        # The quarters of each cycle are computed in the background and required at a fixed later block, so a
+        # reorg across the cycle start must restore the same snapshots
+        def quorum_snapshots():
+            qr_info = self.nodes[0].quorum("rotationinfo", new_quorum_blockhash, False, [])
+            return [qr_info[k] for k in ("quorumSnapshotAtHMinusC", "quorumSnapshotAtHMinus2C", "quorumSnapshotAtHMinus3C")]
+        snapshots = quorum_snapshots()
+
         self.log.info("Invalidate the quorum")
         self.bump_mocktime(5)
         self.nodes[0].sporkupdate("SPORK_19_CHAINLOCKS_ENABLED", 4070908800)
@@ -228,6 +235,7 @@ class LLMQQuorumRotationTest(DashTestFramework):
         self.nodes[0].reconsiderblock(fallback_blockhash)
         self.wait_until(lambda: self.nodes[0].getbestblockhash() == new_quorum_blockhash)
         assert_equal(self.nodes[0].quorum("list", llmq_type), new_quorum_list)
+        assert_equal(quorum_snapshots(), snapshots)
 
         self.log.info("Test 'quorum rotationinfo' RPC")
         genesis_blockhash = self.nodes[0].getblockhash(0)
