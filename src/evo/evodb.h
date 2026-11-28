@@ -251,27 +251,6 @@ private:
     const CEvoDBStore& m_store;
 };
 
-/** Binds the calling thread's Evo accesses on `token.db` to `token` until
- *  destruction, which restores the enclosing binding. Scopes nest; the
- *  innermost one for a CEvoDB wins. A scope must agree with a transaction the
- *  same thread holds open on that CEvoDB, or construction raises
- *  EvoViewBindingError. */
-class EvoViewScope
-{
-public:
-    explicit EvoViewScope(const EvoViewToken& token);
-    ~EvoViewScope();
-    EvoViewScope(const EvoViewScope&) = delete;
-    EvoViewScope& operator=(const EvoViewScope&) = delete;
-
-    //! The innermost token this thread bound for `db`, if any.
-    static const EvoViewToken* Innermost(const CEvoDB& db);
-
-private:
-    const EvoViewToken m_token;
-    const EvoViewScope* const m_outer;
-};
-
 class CEvoDBScopedCommitter
 {
 private:
@@ -359,9 +338,6 @@ public:
         return HoldsTransaction();
     }
 
-    //! The view this thread's Evo accesses resolve to: its open transaction,
-    //! else its innermost EvoViewScope, else the default identity.
-    EvoViewToken CurrentView() const EXCLUSIVE_LOCKS_REQUIRED(!cs);
     //! The current view of a chainstate with the given identity.
     EvoViewToken ViewFor(EvoDbIdentity identity) const EXCLUSIVE_LOCKS_REQUIRED(!cs);
     //! The identity of the active chainstate.
@@ -370,9 +346,6 @@ public:
         LOCK(cs);
         return m_default_identity;
     }
-    //! Raise EvoViewBindingError if this thread holds a transaction on this
-    //! CEvoDB that disagrees with `token`.
-    void CheckScopeAgainstTransaction(const EvoViewToken& token) const EXCLUSIVE_LOCKS_REQUIRED(!cs);
 
     CurTransaction& GetCurTransaction() EXCLUSIVE_LOCKS_REQUIRED(cs)
     {
