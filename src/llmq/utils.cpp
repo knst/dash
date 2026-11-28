@@ -462,7 +462,8 @@ std::vector<QuorumMembers> BuildNewQuorumQuarterMembers(const Consensus::LLMQPar
         llmq::CQuorumSnapshot quorumSnapshot{};
         BuildQuorumSnapshot(llmqParams, util_params.m_chainman.GetConsensus(), util_params.m_chainman.m_blockman, allMns,
                             MnsUsedAtH, quorumSnapshot, skipList, util_params.m_base_index);
-        util_params.m_qsnapman.StoreSnapshotForBlock(llmqParams.type, util_params.m_base_index, quorumSnapshot);
+        util_params.m_qsnapman.StoreSnapshotForBlock(llmqParams.type, util_params.m_base_index, quorumSnapshot,
+                                                     util_params.EvoIdentity());
     }
 
     return quarterQuorumMembers;
@@ -496,7 +497,8 @@ std::vector<QuorumMembers> ComputeQuorumMembersByQuarterRotation(const Consensus
             if (predicting) return {};
             break;
         }
-        if (auto opt_snap = util_params.m_qsnapman.GetSnapshotForBlock(llmqParams.type, prev_cycles[idx]->m_cycle_index);
+        if (auto opt_snap = util_params.m_qsnapman.GetSnapshotForBlock(llmqParams.type, prev_cycles[idx]->m_cycle_index,
+                                                                       util_params.EvoIdentity());
             opt_snap.has_value()) {
             prev_cycles[idx]->m_snap = opt_snap.value();
         } else {
@@ -504,7 +506,7 @@ std::vector<QuorumMembers> ComputeQuorumMembersByQuarterRotation(const Consensus
             // predicting from fewer quarters, or reporting them as not yet
             // available, would misstate the result, so report the input as
             // unavailable instead.
-            if (util_params.m_qsnapman.IsCarriedOnly(prev_cycles[idx]->m_cycle_index)) {
+            if (util_params.m_qsnapman.IsCarriedOnly(prev_cycles[idx]->m_cycle_index, util_params.EvoIdentity())) {
                 throw BlockDataUnavailableError(strprintf("Quorum snapshot for block %s %s",
                                                           prev_cycles[idx]->m_cycle_index->GetBlockHash().ToString(),
                                                           BLOCK_DATA_UNAVAILABLE_SUFFIX));
@@ -558,6 +560,11 @@ std::vector<QuorumMembers> ComputeQuorumMembersByQuarterRotation(const Consensus
 } // anonymous namespace
 
 namespace llmq {
+EvoDbIdentity UtilParameters::EvoIdentity() const
+{
+    return m_evo_identity ? *m_evo_identity : m_qsnapman.ActiveIdentity();
+}
+
 static bool EvalSpork(const Consensus::LLMQType llmqType, const int64_t spork_value)
 {
     if (spork_value == 0) {

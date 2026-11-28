@@ -20,6 +20,7 @@
 
 class CBlockIndex;
 class CEvoDB;
+enum class EvoDbIdentity;
 struct RPCResult;
 namespace llmq {
 class CQuorumBlockProcessor;
@@ -246,11 +247,15 @@ public:
     explicit CQuorumSnapshotManager(CEvoDB& evoDb);
     ~CQuorumSnapshotManager();
 
-    std::optional<CQuorumSnapshot> GetSnapshotForBlock(Consensus::LLMQType llmqType, const CBlockIndex* pindex);
-    void StoreSnapshotForBlock(Consensus::LLMQType llmqType, const CBlockIndex* pindex, const CQuorumSnapshot& snapshot);
-    //! Whether the calling operation reads the snapshot view and `pindex` is
-    //! at or below its base, where only carried quarters exist.
-    bool IsCarriedOnly(const CBlockIndex* pindex) const;
+    std::optional<CQuorumSnapshot> GetSnapshotForBlock(Consensus::LLMQType llmqType, const CBlockIndex* pindex,
+                                                       EvoDbIdentity identity);
+    void StoreSnapshotForBlock(Consensus::LLMQType llmqType, const CBlockIndex* pindex, const CQuorumSnapshot& snapshot,
+                               EvoDbIdentity identity);
+    //! Whether `identity` is the snapshot view and `pindex` is at or below its
+    //! base, where only carried quarters exist.
+    bool IsCarriedOnly(const CBlockIndex* pindex, EvoDbIdentity identity) const;
+    //! The Evo identity of the active chainstate.
+    EvoDbIdentity ActiveIdentity() const;
 };
 } // namespace llmq
 

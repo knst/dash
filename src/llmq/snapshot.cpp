@@ -55,12 +55,13 @@ std::optional<llmq::CycleData> ConstructCycle(llmq::CQuorumSnapshotManager& qsna
     }
     if (need_block_data && !CheckBlockDataAvailable(ret.m_work_index, error)) return std::nullopt;
     if (!skip_snap) {
-        if (auto opt_snap = qsnapman.GetSnapshotForBlock(llmq_type, ret.m_cycle_index); opt_snap.has_value()) {
+        const EvoDbIdentity identity{qsnapman.ActiveIdentity()};
+        if (auto opt_snap = qsnapman.GetSnapshotForBlock(llmq_type, ret.m_cycle_index, identity); opt_snap.has_value()) {
             ret.m_snap = opt_snap.value();
         } else {
             error = "Cannot find quorum snapshot";
             // Locally missing below a snapshot base, not the requester's fault.
-            if (qsnapman.IsCarriedOnly(ret.m_cycle_index)) {
+            if (qsnapman.IsCarriedOnly(ret.m_cycle_index, identity)) {
                 error = strprintf("Quorum snapshot for block %s %s", ret.m_cycle_index->GetBlockHash().ToString(),
                                   BLOCK_DATA_UNAVAILABLE_SUFFIX);
             }
@@ -80,11 +81,13 @@ void InsertBaseBlockSorted(std::vector<const CBlockIndex*>& baseBlockIndexes, co
 } // anonymous namespace
 
 namespace llmq {
-bool CQuorumSnapshotManager::IsCarriedOnly(const CBlockIndex* pindex) const
+bool CQuorumSnapshotManager::IsCarriedOnly(const CBlockIndex* pindex, EvoDbIdentity identity) const
 {
-    const EvoViewToken view{m_evoDb.CurrentView()};
+    const EvoViewToken view{m_evoDb.ViewFor(identity)};
     return view.identity == EvoDbIdentity::SNAPSHOT && pindex->nHeight <= view.base_height;
 }
+
+EvoDbIdentity CQuorumSnapshotManager::ActiveIdentity() const { return m_evoDb.ActiveIdentity(); }
 
 bool BuildQuorumRotationInfo(CDeterministicMNManager& dmnman, CQuorumSnapshotManager& qsnapman,
                              const ChainstateManager& chainman, const CQuorumManager& qman,
@@ -310,7 +313,9 @@ CQuorumSnapshotManager::CQuorumSnapshotManager(CEvoDB& evoDb) :
 
 CQuorumSnapshotManager::~CQuorumSnapshotManager() = default;
 
-std::optional<CQuorumSnapshot> CQuorumSnapshotManager::GetSnapshotForBlock(const Consensus::LLMQType llmqType, const CBlockIndex* pindex)
+std::optional<CQuorumSnapshot> CQuorumSnapshotManager::GetSnapshotForBlock(const Consensus::LLMQType llmqType,
+                                                                           const CBlockIndex* pindex,
+                                                                           EvoDbIdentity identity)
 {
     CQuorumSnapshot snapshot = {};
 
@@ -321,7 +326,7 @@ std::optional<CQuorumSnapshot> CQuorumSnapshotManager::GetSnapshotForBlock(const
     if (quorumSnapshotCache.get(snapshotHash, snapshot)) {
         return snapshot;
     }
-    if (m_evoDb.Read(std::make_pair(DB_QUORUM_SNAPSHOT, snapshotHash), snapshot)) {
+    if (m_evoDb.Read(identity, std::make_pair(DB_QUORUM_SNAPSHOT, snapshotHash), snapshot)) {
         quorumSnapshotCache.insert(snapshotHash, snapshot);
         return snapshot;
     }
@@ -329,20 +334,20 @@ std::optional<CQuorumSnapshot> CQuorumSnapshotManager::GetSnapshotForBlock(const
     return std::nullopt;
 }
 
-void CQuorumSnapshotManager::StoreSnapshotForBlock(const Consensus::LLMQType llmqType, const CBlockIndex* pindex, const CQuorumSnapshot& snapshot)
+void CQuorumSnapshotManager::StoreSnapshotForBlock(const Consensus::LLMQType llmqType, const CBlockIndex* pindex,
+                                                   const CQuorumSnapshot& snapshot, EvoDbIdentity identity)
 {
     auto snapshotHash = ::SerializeHash(std::make_pair(llmqType, pindex->GetBlockHash()));
     const auto key{std::make_pair(DB_QUORUM_SNAPSHOT, snapshotHash)};
 
     AssertLockNotHeld(m_evoDb.cs);
-    const EvoViewToken view{m_evoDb.CurrentView()};
-    if (view.identity == EvoDbIdentity::SNAPSHOT && pindex->nHeight <= view.base_height) {
+    if (IsCarriedOnly(pindex, identity)) {
         // At or below the snapshot base the snapshot view holds only carried
         // state. A carried quarter must match the one just computed from
         // complete inputs. An uncarried one is a reconstruction output, never a
         // required input, so it is neither persisted nor cached.
         CQuorumSnapshot carried;
-        if (m_evoDb.Read(key, carried) && ::SerializeHash(carried) != ::SerializeHash(snapshot)) {
+        if (m_evoDb.Read(identity, key, carried) && ::SerializeHash(carried) != ::SerializeHash(snapshot)) {
             throw evo::SnapshotStateMismatchError(
                 strprintf("carried quorum snapshot for %s at height %d differs from the computed one",
                           pindex->GetBlockHash().ToString(), pindex->nHeight));
@@ -351,7 +356,7 @@ void CQuorumSnapshotManager::StoreSnapshotForBlock(const Consensus::LLMQType llm
     }
 
     LOCK(snapshotCacheCs);
-    m_evoDb.WriteImmediate(key, snapshot);
+    m_evoDb.WriteImmediate(identity, key, snapshot);
     quorumSnapshotCache.insert(snapshotHash, snapshot);
 }
 } // namespace llmq

@@ -423,27 +423,6 @@ BOOST_AUTO_TEST_CASE(view_scopes_nest_and_bind_transactions)
     }
     tx->Commit();
 
-    // A scope of a retired generation never reaches the one bound after it.
-    CEvoDB replaced{
-        util::DbWrapperParams{.path = m_args.GetDataDirBase() / "evodb_view_scope_replaced", .memory = true, .wipe = true}};
-    PublishGeneration(replaced);
-    const EvoViewToken retired{replaced.ViewFor(EvoDbIdentity::SNAPSHOT)};
-    BOOST_REQUIRE(replaced.DiscardSnapshotMarkers());
-    BOOST_REQUIRE(replaced.CollectRejectedGenerations());
-    PublishGeneration(replaced, /*base_height=*/1);
-    WritePayload(replaced, EvoDbIdentity::SNAPSHOT, 51);
-    {
-        EvoViewScope stale{retired};
-        BOOST_CHECK_THROW(replaced.CurrentView(), EvoViewBindingError);
-        BOOST_CHECK_THROW(replaced.Read(PayloadKey(51), value), EvoViewBindingError);
-        BOOST_CHECK_THROW(replaced.Write(PayloadKey(52), PayloadFor(52)), EvoViewBindingError);
-    }
-    {
-        EvoViewScope replacement{replaced.ViewFor(EvoDbIdentity::SNAPSHOT)};
-        BOOST_CHECK(replaced.Read(PayloadKey(51), value));
-        BOOST_CHECK(!replaced.Exists(PayloadKey(52)));
-    }
-
     // A scope binds only the CEvoDB its token names.
     CEvoDB other{
         util::DbWrapperParams{.path = m_args.GetDataDirBase() / "evodb_view_scope_other", .memory = true, .wipe = true}};
@@ -649,9 +628,8 @@ BOOST_AUTO_TEST_CASE(promotion_never_copies_seeded_keys)
                 continue;
             }
             BOOST_CHECK(IteratePayloads(db, EvoDbIdentity::NORMAL) == (std::vector<uint32_t>{10, 11, 300}));
-            const EvoViewScope normal{db.ViewFor(EvoDbIdentity::NORMAL)};
             Payload value;
-            BOOST_REQUIRE(db.Read(PayloadKey(11), value));
+            BOOST_REQUIRE(db.Read(EvoDbIdentity::NORMAL, PayloadKey(11), value));
             BOOST_CHECK(value == PayloadFor(11));
             DataStream manifest_tag{};
             manifest_tag << EVODB_SEED_MANIFEST;
@@ -778,9 +756,8 @@ BOOST_AUTO_TEST_CASE(promotion_resumes_after_restarts_between_merge_batches)
                 BOOST_CHECK(db.HasDualChainstateMarker());
                 BOOST_CHECK(db.ReadPromotionJournal());
                 BOOST_CHECK(!db.VerifyBestBlock(EvoDbIdentity::NORMAL, tip));
-                const EvoViewScope normal{db.ViewFor(EvoDbIdentity::NORMAL)};
                 Payload value;
-                BOOST_REQUIRE(db.Read(PayloadKey(200), value));
+                BOOST_REQUIRE(db.Read(EvoDbIdentity::NORMAL, PayloadKey(200), value));
                 BOOST_CHECK(value == PayloadFor(200));
                 continue;
             }

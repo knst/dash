@@ -584,9 +584,9 @@ struct SnapshotViewRecords {
     {
         LOCK(::cs_main);
         CEvoDB& evodb{*node.evodb};
-        EvoViewScope normal{evodb.ViewFor(EvoDbIdentity::NORMAL)};
+        const auto normal_tx{evodb.BeginTransaction(EvoDbIdentity::NORMAL)};
         CDeterministicMNList stored_list;
-        const bool list_read{evodb.Read(ListKey(), stored_list)};
+        const bool list_read{evodb.Read(EvoDbIdentity::NORMAL, ListKey(), stored_list)};
         return {list_read, node.llmq_ctx->quorum_block_processor->HasMinedCommitment(LLMQ_TYPE, quorum_hash,
                                                                                      node.chainman->ActiveChain())};
     }
@@ -597,7 +597,7 @@ struct SnapshotViewRecords {
     bool ListServedByNormal(node::NodeContext& node) const
     {
         LOCK(::cs_main);
-        EvoViewScope normal{node.evodb->ViewFor(EvoDbIdentity::NORMAL)};
+        const auto normal_tx{node.evodb->BeginTransaction(EvoDbIdentity::NORMAL)};
         ScopedDIP3FromGenesis dip3_active;
         const CBlockIndex* block{Assert(node.chainman->m_blockman.LookupBlockIndex(block_hash))};
         return SerializeHash(node.dmnman->GetListForBlock(block)) == SerializeHash(list);
@@ -939,9 +939,8 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_snapshot_init, SnapshotTestSetup)
     const EvoGenerationRecord published{*Assert(m_node.evodb->GetSnapshotGeneration())};
     const auto write_record{[&](const EvoGenerationRecord& record) {
         LOCK(::cs_main);
-        EvoViewScope normal_view{m_node.evodb->ViewFor(EvoDbIdentity::NORMAL)};
-        BOOST_REQUIRE(
-            m_node.evodb->WriteImmediate(std::make_pair(EVODB_GENERATION_RECORD, record.generation), record));
+        BOOST_REQUIRE(m_node.evodb->WriteImmediate(EvoDbIdentity::NORMAL,
+                                                   std::make_pair(EVODB_GENERATION_RECORD, record.generation), record));
     }};
     for (const int base_height : {published.base_height - 1, published.base_height + 1}) {
         EvoGenerationRecord altered{published};
@@ -1404,9 +1403,8 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_snapshot_cleanup_recovers_completed_sw
     const EvoGenerationRecord promoting{*Assert(m_node.evodb->GetSnapshotGeneration())};
     const auto write_record{[&](const EvoGenerationRecord& record) {
         LOCK(::cs_main);
-        EvoViewScope normal_view{m_node.evodb->ViewFor(EvoDbIdentity::NORMAL)};
-        BOOST_REQUIRE(
-            m_node.evodb->WriteImmediate(std::make_pair(EVODB_GENERATION_RECORD, record.generation), record));
+        BOOST_REQUIRE(m_node.evodb->WriteImmediate(EvoDbIdentity::NORMAL,
+                                                   std::make_pair(EVODB_GENERATION_RECORD, record.generation), record));
     }};
     EvoGenerationRecord altered{promoting};
     ++altered.base_height;
@@ -1498,8 +1496,8 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_snapshot_cleanup_keeps_live_snapshot_d
         EvoGenerationRecord rejected;
         rejected.generation = 1000;
         rejected.state = EvoGenerationState::REJECTED;
-        EvoViewScope normal_view{evodb.ViewFor(EvoDbIdentity::NORMAL)};
-        BOOST_REQUIRE(evodb.WriteImmediate(std::make_pair(EVODB_GENERATION_RECORD, rejected.generation), rejected));
+        BOOST_REQUIRE(evodb.WriteImmediate(EvoDbIdentity::NORMAL,
+                                           std::make_pair(EVODB_GENERATION_RECORD, rejected.generation), rejected));
     }
     this->SimulateNodeRestart();
 

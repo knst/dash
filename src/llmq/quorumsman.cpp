@@ -65,7 +65,9 @@ bool CQuorumManager::GetEncryptedContributions(Consensus::LLMQType llmq_type, co
     return false;
 }
 
-CQuorumPtr CQuorumManager::BuildQuorumFromCommitment(const Consensus::LLMQType llmqType, gsl::not_null<const CBlockIndex*> pQuorumBaseBlockIndex, bool populate_cache) const
+CQuorumPtr CQuorumManager::BuildQuorumFromCommitment(const Consensus::LLMQType llmqType,
+                                                     gsl::not_null<const CBlockIndex*> pQuorumBaseBlockIndex,
+                                                     bool populate_cache, std::optional<EvoDbIdentity> evo_identity) const
 {
     const uint256& quorumHash{pQuorumBaseBlockIndex->GetBlockHash()};
 
@@ -78,7 +80,8 @@ CQuorumPtr CQuorumManager::BuildQuorumFromCommitment(const Consensus::LLMQType l
 
     const auto& llmq_params_opt = m_chainman.GetParams().GetLLMQ(llmqType);
     assert(llmq_params_opt.has_value());
-    auto members = utils::GetAllQuorumMembers(qc.llmqType, {m_dmnman, m_qsnapman, m_chainman, pQuorumBaseBlockIndex});
+    auto members = utils::GetAllQuorumMembers(qc.llmqType,
+                                              {m_dmnman, m_qsnapman, m_chainman, pQuorumBaseBlockIndex, evo_identity});
 
     auto quorum = std::make_shared<CQuorum>(llmq_params_opt.value(), blsWorker,
         std::make_unique<CFinalCommitment>(std::move(qc)), pQuorumBaseBlockIndex, minedBlockHash, members);
@@ -507,7 +510,7 @@ CQuorumCPtr CQuorumManager::GetQuorum(Consensus::LLMQType llmqType, gsl::not_nul
         }
     }
 
-    return BuildQuorumFromCommitment(llmqType, pQuorumBaseBlockIndex, populate_cache);
+    return BuildQuorumFromCommitment(llmqType, pQuorumBaseBlockIndex, populate_cache, /*evo_identity=*/std::nullopt);
 }
 
 CQuorumCPtr CQuorumManager::GetQuorum(Consensus::LLMQType llmqType,
@@ -526,7 +529,7 @@ CQuorumCPtr CQuorumManager::GetQuorum(Consensus::LLMQType llmqType,
         return pQuorum;
     }
 
-    return BuildQuorumFromCommitment(llmqType, pQuorumBaseBlockIndex, populate_cache);
+    return BuildQuorumFromCommitment(llmqType, pQuorumBaseBlockIndex, populate_cache, m_chainman.EvoDbIdentityFor(&chain));
 }
 
 DataRequestRegistration CQuorumManager::RegisterDataRequest(const CQuorumDataRequestKey& key,

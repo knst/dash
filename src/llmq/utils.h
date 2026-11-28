@@ -23,6 +23,7 @@
 
 class CBlockIndex;
 class CDeterministicMNManager;
+enum class EvoDbIdentity;
 class ChainstateManager;
 class CSporkManager;
 namespace llmq {
@@ -35,12 +36,16 @@ struct UtilParameters {
     CQuorumSnapshotManager& m_qsnapman;
     const ChainstateManager& m_chainman;
     gsl::not_null<const CBlockIndex*> m_base_index;
+    //! The Evo view to compute in: the validating chainstate's, or unset for
+    //! the active chainstate's.
+    std::optional<EvoDbIdentity> m_evo_identity{};
 
 public:
     UtilParameters replace_index(gsl::not_null<const CBlockIndex*> base_index) const
     {
-        return {m_dmnman, m_qsnapman, m_chainman, base_index};
+        return {m_dmnman, m_qsnapman, m_chainman, base_index, m_evo_identity};
     }
+    EvoDbIdentity EvoIdentity() const;
 };
 
 bool IsAllMembersConnectedEnabled(const Consensus::LLMQType llmqType, const CSporkManager& sporkman);

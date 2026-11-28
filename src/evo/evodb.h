@@ -333,7 +333,6 @@ private:
     const TransactionContext& GetContext(EvoDbIdentity identity) const EXCLUSIVE_LOCKS_REQUIRED(cs);
     EvoDbIdentity GetCurrentIdentity() const EXCLUSIVE_LOCKS_REQUIRED(cs) { return ResolveView().identity; }
     EvoViewToken MakeView(EvoDbIdentity identity) const EXCLUSIVE_LOCKS_REQUIRED(cs);
-    bool IsLiveLocked(const EvoViewToken& view) const EXCLUSIVE_LOCKS_REQUIRED(cs);
     EvoViewToken ResolveView() const EXCLUSIVE_LOCKS_REQUIRED(cs);
     bool HoldsTransaction() const EXCLUSIVE_LOCKS_REQUIRED(cs)
     {
@@ -361,13 +360,16 @@ public:
     }
 
     //! The view this thread's Evo accesses resolve to: its open transaction,
-    //! else its innermost EvoViewScope, else the default identity. A scope
-    //! bound to a retired snapshot generation raises EvoViewBindingError here
-    //! and in every access that resolves its view, never reaching the
-    //! generation bound now.
+    //! else its innermost EvoViewScope, else the default identity.
     EvoViewToken CurrentView() const EXCLUSIVE_LOCKS_REQUIRED(!cs);
     //! The current view of a chainstate with the given identity.
     EvoViewToken ViewFor(EvoDbIdentity identity) const EXCLUSIVE_LOCKS_REQUIRED(!cs);
+    //! The identity of the active chainstate.
+    EvoDbIdentity ActiveIdentity() const EXCLUSIVE_LOCKS_REQUIRED(!cs)
+    {
+        LOCK(cs);
+        return m_default_identity;
+    }
     //! Raise EvoViewBindingError if this thread holds a transaction on this
     //! CEvoDB that disagrees with `token`.
     void CheckScopeAgainstTransaction(const EvoViewToken& token) const EXCLUSIVE_LOCKS_REQUIRED(!cs);
@@ -383,6 +385,15 @@ public:
     {
         LOCK(cs);
         return GetContext(GetCurrentIdentity()).cur_transaction.Read(key, value);
+    }
+
+    //! Read `key` in the view of `identity`, whichever view this thread's
+    //! other accesses resolve to.
+    template <typename K, typename V>
+    bool Read(EvoDbIdentity identity, const K& key, V& value) EXCLUSIVE_LOCKS_REQUIRED(!cs)
+    {
+        LOCK(cs);
+        return GetContext(identity).cur_transaction.Read(key, value);
     }
 
     template <typename K, typename V>
@@ -416,15 +427,15 @@ public:
         return true;
     }
 
-    /** Write `value` under `key` in the current view at once, outside any
-     *  transaction and without syncing: like any unsynced write it survives a
-     *  process crash, but an OS crash or power loss before a later synced write
-     *  can lose it. */
+    /** Write `value` under `key` in the view of `identity` at once, outside
+     *  any transaction and without syncing: like any unsynced write it survives
+     *  a process crash, but an OS crash or power loss before a later synced
+     *  write can lose it. */
     template <typename K, typename V>
-    bool WriteImmediate(const K& key, const V& value) EXCLUSIVE_LOCKS_REQUIRED(!cs)
+    bool WriteImmediate(EvoDbIdentity identity, const K& key, const V& value) EXCLUSIVE_LOCKS_REQUIRED(!cs)
     {
         LOCK(cs);
-        const auto& store{GetContext(GetCurrentIdentity()).store};
+        const auto& store{GetContext(identity).store};
         CDBBatch batch{*db};
         DataStream ssKey{};
         ssKey << key;

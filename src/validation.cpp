@@ -6925,6 +6925,15 @@ Chainstate& ChainstateManager::ActiveChainstate() const
     return *m_active_chainstate;
 }
 
+::EvoDbIdentity ChainstateManager::EvoDbIdentityFor(const CChain* chain) const
+{
+    AssertLockHeld(::cs_main);
+    for (const Chainstate* chainstate : {m_ibd_chainstate.get(), m_snapshot_chainstate.get()}) {
+        if (chainstate && &chainstate->m_chain == chain) return chainstate->EvoDbIdentity();
+    }
+    return ActiveChainstate().EvoDbIdentity();
+}
+
 bool ChainstateManager::IsSnapshotActive() const
 {
     LOCK(::cs_main);

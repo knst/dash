@@ -1139,6 +1139,9 @@ public:
 
     //! The most-work chain.
     Chainstate& ActiveChainstate() const;
+    //! The Evo identity of the chainstate whose chain is `chain`, or of the
+    //! active chainstate when `chain` is null.
+    ::EvoDbIdentity EvoDbIdentityFor(const CChain* chain) const EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
     CChain& ActiveChain() const EXCLUSIVE_LOCKS_REQUIRED(GetMutex()) { return ActiveChainstate().m_chain; }
     int ActiveHeight() const EXCLUSIVE_LOCKS_REQUIRED(GetMutex()) { return ActiveChain().Height(); }
     CBlockIndex* ActiveTip() const EXCLUSIVE_LOCKS_REQUIRED(GetMutex()) { return ActiveChain().Tip(); }

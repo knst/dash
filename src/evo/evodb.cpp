@@ -5,7 +5,6 @@
 #include <evo/evodb.h>
 
 #include <logging.h>
-#include <tinyformat.h>
 #include <uint256.h>
 #include <util/check.h>
 #include <util/strencodings.h>
@@ -140,13 +139,6 @@ const EvoViewToken* EvoViewScope::Innermost(const CEvoDB& db)
     return nullptr;
 }
 
-bool CEvoDB::IsLiveLocked(const EvoViewToken& view) const
-{
-    if (view.db != this) return false;
-    if (view.identity == EvoDbIdentity::NORMAL) return true;
-    return m_snapshot_generation && MakeView(EvoDbIdentity::SNAPSHOT) == view;
-}
-
 EvoViewToken CEvoDB::MakeView(EvoDbIdentity identity) const
 {
     if (identity == EvoDbIdentity::SNAPSHOT && m_snapshot_generation) {
@@ -162,12 +154,8 @@ EvoViewToken CEvoDB::MakeView(EvoDbIdentity identity) const
 EvoViewToken CEvoDB::ResolveView() const
 {
     if (HoldsTransaction()) return MakeView(*active_transaction);
-    const EvoViewToken* scoped{EvoViewScope::Innermost(*this)};
-    if (!scoped) return MakeView(m_default_identity);
-    if (scoped->identity == EvoDbIdentity::SNAPSHOT && !IsLiveLocked(*scoped)) {
-        throw EvoViewBindingError(strprintf("Evo access bound to retired snapshot generation %u", scoped->generation));
-    }
-    return *scoped;
+    if (const EvoViewToken* scoped{EvoViewScope::Innermost(*this)}) return *scoped;
+    return MakeView(m_default_identity);
 }
 
 EvoViewToken CEvoDB::CurrentView() const

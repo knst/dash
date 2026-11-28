@@ -21,6 +21,7 @@
 #include <deque>
 #include <map>
 #include <memory>
+#include <optional>
 #include <thread>
 
 class CBLSSignature;
@@ -31,6 +32,7 @@ class CDeterministicMNManager;
 class CDBWrapper;
 class CEvoDB;
 class ChainstateManager;
+enum class EvoDbIdentity;
 namespace util {
 struct DbWrapperParams;
 } // namespace util
@@ -201,8 +203,8 @@ private:
     bool BuildQuorumContributions(const CFinalCommitmentPtr& fqc, const std::shared_ptr<CQuorum>& quorum) const;
 
     CQuorumPtr BuildQuorumFromCommitment(Consensus::LLMQType llmqType,
-                                         gsl::not_null<const CBlockIndex*> pQuorumBaseBlockIndex,
-                                         bool populate_cache) const
+                                         gsl::not_null<const CBlockIndex*> pQuorumBaseBlockIndex, bool populate_cache,
+                                         std::optional<EvoDbIdentity> evo_identity) const
         EXCLUSIVE_LOCKS_REQUIRED(!cs_db, !m_cs_maps, !m_cache_cs);
 
     CQuorumCPtr GetQuorum(Consensus::LLMQType llmqType, gsl::not_null<const CBlockIndex*> pindex,

@@ -281,7 +281,9 @@ bool CSpecialTxProcessor::CheckSpecialTxInner(const CChain* chain, const CTransa
             if (!opt_qc) {
                 return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-qc-payload");
             }
-            return llmq::CheckLLMQCommitment({m_dmnman, m_qsnapman, m_chainman, pindexPrev}, *opt_qc, state);
+            return llmq::CheckLLMQCommitment({m_dmnman, m_qsnapman, m_chainman, pindexPrev,
+                                              m_chainman.EvoDbIdentityFor(chain)},
+                                             *opt_qc, state);
         }
         case TRANSACTION_MNHF_SIGNAL:
             return chain ? CheckMNHFTx(m_blockman, m_qman, *chain, tx, pindexPrev, state) :
