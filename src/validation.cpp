@@ -3533,12 +3533,15 @@ bool Chainstate::ConnectTip(BlockValidationState& state, CBlockIndex* pindexNew,
     const auto time_1{SteadyClock::now()};
     std::shared_ptr<const CBlock> pthisBlock;
     if (!pblock) {
+        pthisBlock = m_special_tx.TakePrefetchedBlock(pindexNew->GetBlockHash());
+    }
+    if (!pblock && !pthisBlock) {
         std::shared_ptr<CBlock> pblockNew = std::make_shared<CBlock>();
         if (!m_blockman.ReadBlockFromDisk(*pblockNew, *pindexNew)) {
             return FatalError(m_chainman.GetNotifications(), state, "Failed to read block");
         }
         pthisBlock = pblockNew;
-    } else {
+    } else if (pblock) {
         LogPrint(BCLog::BENCHMARK, "  - Using cached block\n");
         pthisBlock = pblock;
     }
@@ -3780,7 +3783,7 @@ bool Chainstate::ActivateBestChainStep(BlockValidationState& state, CBlockIndex*
         // Connect new blocks.
         for (CBlockIndex* pindexConnect : vpindexToConnect | std::views::reverse) {
             for (int height = pindexConnect->nHeight + 1; height <= std::min(pindexConnect->nHeight + 3, pindexMostWork->nHeight); ++height) {
-                m_special_tx.PrefetchCbTxChainlock(m_chain, pindexMostWork->GetAncestor(height));
+                m_special_tx.PrefetchBlock(m_chain, pindexMostWork->GetAncestor(height));
             }
             if (!ConnectTip(state, pindexConnect, pindexConnect == pindexMostWork ? pblock : std::shared_ptr<const CBlock>(), connectTrace, disconnectpool)) {
                 if (state.IsInvalid()) {

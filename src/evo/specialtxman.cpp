@@ -102,6 +102,23 @@ public:
         return true;
     }
 
+    void AddBlock(const uint256& block_hash, std::shared_ptr<const CBlock> block)
+    {
+        LOCK(m_blocks_mutex);
+        if (m_blocks.size() >= 8) m_blocks.pop_front();
+        m_blocks.emplace_back(block_hash, std::move(block));
+    }
+
+    std::shared_ptr<const CBlock> TakeBlock(const uint256& block_hash)
+    {
+        LOCK(m_blocks_mutex);
+        const auto it{std::ranges::find_if(m_blocks, [&](const auto& entry) { return entry.first == block_hash; })};
+        if (it == m_blocks.end()) return nullptr;
+        auto block{std::move(it->second)};
+        m_blocks.erase(it);
+        return block;
+    }
+
     void Post(std::function<void()> job)
     {
         {
@@ -117,6 +134,9 @@ private:
     std::condition_variable m_cv;
     std::deque<std::function<void()>> m_jobs GUARDED_BY(m_mutex);
     std::deque<uint256> m_posted GUARDED_BY(m_mutex);
+    Mutex m_blocks_mutex;
+    //! Blocks read ahead of their connection
+    std::deque<std::pair<uint256, std::shared_ptr<const CBlock>>> m_blocks GUARDED_BY(m_blocks_mutex);
     bool m_stop GUARDED_BY(m_mutex){false};
     std::thread m_thread;
 
@@ -141,12 +161,10 @@ private:
     }
 };
 
-//! Verifies the chainlock that the coinbase of the block at pos carries for its parent
-static void VerifyCoinbaseChainlock(const node::BlockManager& blockman, const FlatFilePos& pos,
-                                    const uint256& block_hash, const CBLSPublicKey& pubkey, const uint256& sign_hash)
+//! Verifies the chainlock that the coinbase of block carries for its parent
+static void VerifyCoinbaseChainlock(const CBlock& block, const CBLSPublicKey& pubkey, const uint256& sign_hash)
 {
-    CBlock block;
-    if (blockman.ReadBlockFromDisk(block, pos) != block_hash || block.vtx.empty()) return;
+    if (block.vtx.empty()) return;
     const auto opt_cbTx{GetTxPayload<CCbTx>(*block.vtx[0], /*assert_type=*/false)};
     if (!opt_cbTx || opt_cbTx->nVersion < CCbTx::Version::CLSIG_AND_BALANCE || opt_cbTx->bestCLHeightDiff != 0) return;
     const CBLSSignature sig{opt_cbTx->bestCLSignature.Get()};
@@ -1051,20 +1069,29 @@ void CSpecialTxProcessor::StopWorkers()
     m_worker->Stop();
 }
 
-void CSpecialTxProcessor::PrefetchCbTxChainlock(const CChain& chain, gsl::not_null<const CBlockIndex*> pindex)
+void CSpecialTxProcessor::PrefetchBlock(const CChain& chain, gsl::not_null<const CBlockIndex*> pindex)
 {
     AssertLockHeld(::cs_main);
-    if (!m_worker->m_prefetch_chainlocks || pindex->pprev == nullptr || !(pindex->nStatus & BLOCK_HAVE_DATA) ||
-        !m_worker->Claim(pindex->GetBlockHash())) {
+    if (pindex->pprev == nullptr || !(pindex->nStatus & BLOCK_HAVE_DATA) || !m_worker->Claim(pindex->GetBlockHash())) {
         return;
     }
-    const chainlock::ChainLockSig clsig{pindex->pprev->nHeight, pindex->pprev->GetBlockHash(), CBLSSignature{}};
-    auto verify_data{chainlock::GetChainLockVerifyData(m_consensus_params, chain, m_qman, clsig)};
-    if (!verify_data.has_value()) return;
-    m_worker->Post([&blockman = m_blockman, pos = pindex->GetBlockPos(), block_hash = pindex->GetBlockHash(),
-                           pubkey = std::move(verify_data->first), sign_hash = verify_data->second] {
-        VerifyCoinbaseChainlock(blockman, pos, block_hash, pubkey, sign_hash);
+    std::optional<std::pair<CBLSPublicKey, uint256>> verify_data;
+    if (m_worker->m_prefetch_chainlocks) {
+        const chainlock::ChainLockSig clsig{pindex->pprev->nHeight, pindex->pprev->GetBlockHash(), CBLSSignature{}};
+        verify_data = chainlock::GetChainLockVerifyData(m_consensus_params, chain, m_qman, clsig);
+    }
+    m_worker->Post([&blockman = m_blockman, &worker = *m_worker, pos = pindex->GetBlockPos(),
+                    block_hash = pindex->GetBlockHash(), verify_data = std::move(verify_data)] {
+        auto block{std::make_shared<CBlock>()};
+        if (blockman.ReadBlockFromDisk(*block, pos) != block_hash) return;
+        worker.AddBlock(block_hash, block);
+        if (verify_data.has_value()) VerifyCoinbaseChainlock(*block, verify_data->first, verify_data->second);
     });
+}
+
+std::shared_ptr<const CBlock> CSpecialTxProcessor::TakePrefetchedBlock(const uint256& block_hash)
+{
+    return m_worker->TakeBlock(block_hash);
 }
 
 bool CSpecialTxProcessor::ProcessSpecialTxsInBlock(Chainstate& chainstate, const CChain& chain, const CBlock& block,

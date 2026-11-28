@@ -148,10 +148,12 @@ public:
     void DiscardDeterministicMNBlock(const uint256& block_hash);
     /** Stops the background work; call before shutdown holds cs_main, which that work may wait for. */
     void StopWorkers();
-    /** Starts verifying, in the background, the chainlock that the coinbase of pindex carries for its parent, so that
-     *  connecting pindex finds it verified. Does nothing while the coinbase chainlocks of connected blocks are not checked. */
-    void PrefetchCbTxChainlock(const CChain& chain, gsl::not_null<const CBlockIndex*> pindex)
-        EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
+    /** Starts reading pindex in the background for TakePrefetchedBlock(), and while the coinbase chainlocks of connected
+     *  blocks are checked, verifying the chainlock its coinbase carries for its parent, so that connecting pindex finds
+     *  it verified. */
+    void PrefetchBlock(const CChain& chain, gsl::not_null<const CBlockIndex*> pindex) EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
+    /** The block read by PrefetchBlock(), or nullptr if it is not read yet. */
+    std::shared_ptr<const CBlock> TakePrefetchedBlock(const uint256& block_hash);
 
 private:
     friend class CMNListBuilder;
