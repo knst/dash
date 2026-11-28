@@ -13,6 +13,8 @@
 #include <masternode/sync.h>
 #include <validation.h>
 
+#include <algorithm>
+
 
 CDSNotificationInterface::CDSNotificationInterface(CConnman& connman, CDSTXManager& dstxman, CMasternodeSync& mn_sync,
                                                    CGovernanceManager& govman, const ChainstateManager& chainman,
@@ -89,10 +91,15 @@ void CDSNotificationInterface::BlockDisconnected(const std::shared_ptr<const CBl
 
 void CDSNotificationInterface::NotifyMasternodeListChanged(bool undo, const CDeterministicMNList& oldMNList, const CDeterministicMNListDiff& diff)
 {
-    // Iterating the nodes takes m_nodes_mutex, which must not happen under cs_main and the mempool lock held by our caller
-    CallFunctionInValidationInterfaceQueue([undo, oldMNList, diff, &connman = m_connman] {
-        CMNAuth::NotifyMasternodeListChanged(undo, oldMNList, diff, connman);
-    });
+    // Iterating the nodes takes m_nodes_mutex, which must not happen under cs_main and the mempool lock held by our caller.
+    // Only a removed masternode or a changed operator key ends a masternode connection, so most blocks queue nothing.
+    if (!diff.removedMns.empty() || std::ranges::any_of(diff.updatedMNs, [](const auto& updated) {
+            return (updated.second.fields & CDeterministicMNStateDiff::Field_pubKeyOperator) != 0;
+        })) {
+        CallFunctionInValidationInterfaceQueue([undo, oldMNList, diff, &connman = m_connman] {
+            CMNAuth::NotifyMasternodeListChanged(undo, oldMNList, diff, connman);
+        });
+    }
     if (m_govman.IsValid()) {
         m_govman.CheckAndRemove();
     }
