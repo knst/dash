@@ -140,12 +140,17 @@ private:
     {
         size_t operator()(const uint256& hash) const { return ReadLE64(hash.begin()); }
     };
+    struct OutpointHasher
+    {
+        size_t operator()(const COutPoint& outpoint) const { return ReadLE64(outpoint.hash.begin()) ^ outpoint.n; }
+    };
 
 public:
     using MnMap = immer::map<uint256, CDeterministicMNCPtr, ImmerHasher>;
     using MnInternalIdMap = immer::map<uint64_t, uint256>;
     using MnUniquePropertyMap = immer::map<uint256, std::pair<uint256, uint32_t>, ImmerHasher>;
     using MnHashSet = immer::set<uint256, ImmerHasher>;
+    using OutpointSet = immer::set<COutPoint, OutpointHasher>;
 
     //! Position of a masternode in the payment order: the height it was last paid at (or
     //! registered or revived, whichever is later), ties broken by proTxHash.
@@ -190,6 +195,8 @@ private:
     MnHashSet m_unconfirmed;
     MnHashSet m_penalized;
     MnHashSet m_consecutively_paid;
+    //! The collateral outpoints of all masternodes, which spares a spent input the property hash when it is none
+    OutpointSet m_collaterals;
     //! Non-banned masternodes sorted by PayeeKey; the front is the next payee.
     PayeeQueue m_payee_queue;
 
@@ -233,6 +240,7 @@ public:
         m_unconfirmed(other.m_unconfirmed),
         m_penalized(other.m_penalized),
         m_consecutively_paid(other.m_consecutively_paid),
+        m_collaterals(other.m_collaterals),
         m_payee_queue(other.m_payee_queue)
     {
         LOCK(other.m_cached_sml_mutex);
@@ -253,6 +261,7 @@ public:
             m_unconfirmed = other.m_unconfirmed;
             m_penalized = other.m_penalized;
             m_consecutively_paid = other.m_consecutively_paid;
+            m_collaterals = other.m_collaterals;
             m_payee_queue = other.m_payee_queue;
 
             LOCK2(m_cached_sml_mutex, other.m_cached_sml_mutex);
@@ -304,6 +313,7 @@ public:
         m_unconfirmed = MnHashSet();
         m_penalized = MnHashSet();
         m_consecutively_paid = MnHashSet();
+        m_collaterals = OutpointSet();
         m_payee_queue = PayeeQueue();
         InvalidateSMLCache();
     }
@@ -423,6 +433,8 @@ public:
     {
         return GetMNByCollateral(collateralOutpoint) != nullptr;
     }
+    //! Whether a masternode of the list has this collateral; cheaper than a lookup by collateral
+    [[nodiscard]] bool IsCollateral(const COutPoint& outpoint) const { return m_collaterals.count(outpoint) != 0; }
     [[nodiscard]] bool HasValidMNByCollateral(const COutPoint& collateralOutpoint) const
     {
         return GetValidMNByCollateral(collateralOutpoint) != nullptr;

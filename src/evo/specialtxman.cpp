@@ -915,6 +915,7 @@ bool CSpecialTxProcessor::FinishListForBlock(const CBlock& block, gsl::not_null<
 
         // check if any existing MN collateral is spent by this transaction
         for (const auto& in : tx.vin) {
+            if (!newList.IsCollateral(in.prevout)) continue;
             auto dmn = newList.GetMNByCollateral(in.prevout);
             if (dmn && dmn->collateralOutpoint == in.prevout) {
                 if (dmn->pdmnState->IsShared() && tx.nType != TRANSACTION_PROVIDER_DISSOLVE) {
