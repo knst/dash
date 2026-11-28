@@ -333,7 +333,6 @@ private:
     const TransactionContext& GetContext(EvoDbIdentity identity) const EXCLUSIVE_LOCKS_REQUIRED(cs);
     EvoDbIdentity GetCurrentIdentity() const EXCLUSIVE_LOCKS_REQUIRED(cs) { return ResolveView().identity; }
     EvoViewToken MakeView(EvoDbIdentity identity) const EXCLUSIVE_LOCKS_REQUIRED(cs);
-    bool IsLiveLocked(const EvoViewToken& view) const EXCLUSIVE_LOCKS_REQUIRED(cs);
     EvoViewToken ResolveView() const EXCLUSIVE_LOCKS_REQUIRED(cs);
     bool HoldsTransaction() const EXCLUSIVE_LOCKS_REQUIRED(cs)
     {
@@ -361,10 +360,7 @@ public:
     }
 
     //! The view this thread's Evo accesses resolve to: its open transaction,
-    //! else its innermost EvoViewScope, else the default identity. A scope
-    //! bound to a retired snapshot generation raises EvoViewBindingError here
-    //! and in every access that resolves its view, never reaching the
-    //! generation bound now.
+    //! else its innermost EvoViewScope, else the default identity.
     EvoViewToken CurrentView() const EXCLUSIVE_LOCKS_REQUIRED(!cs);
     //! The current view of a chainstate with the given identity.
     EvoViewToken ViewFor(EvoDbIdentity identity) const EXCLUSIVE_LOCKS_REQUIRED(!cs);
