@@ -24,6 +24,10 @@ class TransactionRecord;
 class TransactionTablePriv;
 class WalletModel;
 
+QT_BEGIN_NAMESPACE
+class QTimer;
+QT_END_NAMESPACE
+
 /** UI model for the transaction table of a wallet.
  */
 class TransactionTableModel : public QAbstractTableModel
@@ -101,9 +105,11 @@ private:
     TransactionTablePriv *priv;
     bool fProcessingQueuedTransactions{false};
     int cachedChainLockHeight{-1};
+    QTimer* m_update_timer;
 
     void subscribeToCoreSignals();
     void unsubscribeFromCoreSignals();
+    void processPendingUpdates();
 
     QString formatAddressLabel(const std::string &address, const QString& label, bool tooltip) const;
     QVariant addressColor(const TransactionRecord *wtx) const;
@@ -130,7 +136,7 @@ public Q_SLOTS:
     /** Updates the column title to "Amount (DisplayUnit)" and emits headerDataChanged() signal for table headers to react. */
     void updateAmountColumnTitle();
     /* Needed to update fProcessingQueuedTransactions through a QueuedConnection */
-    void setProcessingQueuedTransactions(bool value) { fProcessingQueuedTransactions = value; }
+    void setProcessingQueuedTransactions(bool value) { processPendingUpdates(); fProcessingQueuedTransactions = value; }
 
     friend class TransactionTablePriv;
 };
