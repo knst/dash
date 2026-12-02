@@ -10,6 +10,7 @@
 #include <primitives/transaction.h> // CTransaction(Ref)
 #include <sync.h>
 
+#include <atomic>
 #include <functional>
 #include <memory>
 
@@ -219,6 +220,8 @@ class MainSignalsImpl;
 class CMainSignals {
 private:
     std::unique_ptr<MainSignalsImpl> m_internals;
+    //! Serialized size of the blocks held by queued BlockConnected and BlockDisconnected callbacks
+    std::atomic<size_t> m_pending_block_bytes{0};
 
     friend void ::RegisterSharedValidationInterface(std::shared_ptr<CValidationInterface>);
     friend void ::UnregisterValidationInterface(CValidationInterface*);
@@ -234,6 +237,7 @@ public:
     void FlushBackgroundCallbacks();
 
     size_t CallbacksPending();
+    size_t PendingBlockBytes() const { return m_pending_block_bytes; }
 
 
     void AcceptedBlockHeader(const CBlockIndex *pindexNew);
