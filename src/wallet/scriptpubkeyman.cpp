@@ -2467,9 +2467,9 @@ std::vector<WalletDestination> DescriptorScriptPubKeyMan::MarkUnusedAddresses(Wa
                 result.push_back({dest, std::nullopt});
                 m_wallet_descriptor.next_index++;
             }
-        }
-        if (!TopUp()) {
-            WalletLogPrintf("%s: Topping up keypool failed (locked wallet)\n", __func__);
+            if (!TopUp()) {
+                WalletLogPrintf("%s: Topping up keypool failed (locked wallet)\n", __func__);
+            }
         }
     }
 
