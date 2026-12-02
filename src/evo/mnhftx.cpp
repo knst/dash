@@ -431,6 +431,8 @@ std::optional<CMNHFManager::Signals> CMNHFManager::GetFromCache(const CBlockInde
 void CMNHFManager::AddToCache(const Signals& signals, const CBlockIndex* const pindex)
 {
     assert(pindex != nullptr);
+    // GetFromCache() answers an empty record for a block before V20 without the cache
+    if (signals.empty() && !DeploymentActiveAt(*pindex, m_consensus_params, Consensus::DEPLOYMENT_V20)) return;
     const uint256& blockHash = pindex->GetBlockHash();
     // A snapshot chainstate's only record at or below its base is the carried
     // one.
