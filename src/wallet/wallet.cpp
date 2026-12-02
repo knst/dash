@@ -5932,8 +5932,9 @@ void CWallet::WriteBestBlock() const
         chain().findBlock(m_last_block_processed, FoundBlock().locator(loc));
 
         if (!loc.IsNull()) {
-            WalletBatch batch(GetDatabase());
-            batch.WriteBestBlock(loc);
+            RunWithinTxn(GetDatabase(), /*process_desc=*/"write best block", [&](WalletBatch& batch) {
+                return batch.WriteBestBlock(loc);
+            });
         }
     }
 }
