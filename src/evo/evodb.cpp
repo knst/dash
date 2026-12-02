@@ -119,7 +119,7 @@ bool CEvoDB::MergeSnapshot(CEvoDB& snapshot, const uint256& snapshot_tip)
         DataStream value{};
         if (!snapshot.db->ReadDataStream(key, value)) return false;
         batch.Write(key, Span<const std::byte>{value});
-        if (batch.SizeEstimate() > BATCH_SIZE) {
+        if (batch.ApproximateSize() > BATCH_SIZE) {
             if (!db->WriteBatch(batch)) return false;
             batch.Clear();
         }

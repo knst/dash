@@ -163,6 +163,7 @@ Uint256HashMap<InstantSendLockPtr> CInstantSendDb::RemoveConfirmedInstantSendLoc
 
     CDBBatch batch(*db);
     Uint256HashMap<InstantSendLockPtr> ret;
+    bool changed{false};
     while (it->Valid()) {
         decltype(firstKey) curKey;
         if (!ReadInversedISLockKey(*it, DB_MINED_BY_HEIGHT_AND_HASH, curKey)) {
@@ -184,11 +185,12 @@ Uint256HashMap<InstantSendLockPtr> CInstantSendDb::RemoveConfirmedInstantSendLoc
         WriteInstantSendLockArchived(batch, islockHash, nHeight);
 
         batch.Erase(curKey);
+        changed = true;
 
         it->Next();
     }
 
-    if (batch.SizeEstimate() > 0) {
+    if (changed) {
         db->WriteBatch(batch);
     }
 
@@ -209,6 +211,7 @@ void CInstantSendDb::RemoveArchivedInstantSendLocks(int nUntilHeight)
     it->Seek(firstKey);
 
     CDBBatch batch(*db);
+    bool changed{false};
     while (it->Valid()) {
         decltype(firstKey) curKey;
         if (!ReadInversedISLockKey(*it, DB_ARCHIVED_BY_HEIGHT_AND_HASH, curKey)) {
@@ -222,11 +225,12 @@ void CInstantSendDb::RemoveArchivedInstantSendLocks(int nUntilHeight)
         auto& islockHash = std::get<2>(curKey);
         batch.Erase(std::make_tuple(DB_ARCHIVED_BY_HASH, islockHash));
         batch.Erase(curKey);
+        changed = true;
 
         it->Next();
     }
 
-    if (batch.SizeEstimate() > 0) {
+    if (changed) {
         db->WriteBatch(batch);
     }
 }
@@ -236,6 +240,7 @@ void CInstantSendDb::WriteBlockInstantSendLocks(const gsl::not_null<std::shared_
 {
     LOCK(cs_db);
     CDBBatch batch(*db);
+    bool changed{false};
     for (const auto& tx : pblock->vtx) {
         if (!HasLockInputs(*tx)) {
             continue;
@@ -244,9 +249,10 @@ void CInstantSendDb::WriteBlockInstantSendLocks(const gsl::not_null<std::shared_
         // update DB about when an IS lock was mined
         if (!islockHash.IsNull()) {
             WriteInstantSendLockMined(batch, islockHash, pindexConnected->nHeight);
+            changed = true;
         }
     }
-    if (batch.SizeEstimate() > 0) {
+    if (changed) {
         db->WriteBatch(batch);
     }
 }
@@ -256,6 +262,7 @@ void CInstantSendDb::RemoveBlockInstantSendLocks(const gsl::not_null<std::shared
 {
     LOCK(cs_db);
     CDBBatch batch(*db);
+    bool changed{false};
     for (const auto& tx : pblock->vtx) {
         if (!HasLockInputs(*tx)) {
             continue;
@@ -263,9 +270,10 @@ void CInstantSendDb::RemoveBlockInstantSendLocks(const gsl::not_null<std::shared
         uint256 islockHash = GetInstantSendLockHashByTxidInternal(tx->GetHash());
         if (!islockHash.IsNull()) {
             RemoveInstantSendLockMined(batch, islockHash, pindexDisconnected->nHeight);
+            changed = true;
         }
     }
-    if (batch.SizeEstimate() > 0) {
+    if (changed) {
         db->WriteBatch(batch);
     }
 }
