@@ -1703,6 +1703,10 @@ void CWallet::blockConnected(const interfaces::BlockInfo& block)
 
     // Scan block
     WalletBatch batch(GetDatabase());
+    // Every SQLite commit syncs to disk, so commit the block's records and best block once; writes made through
+    // other batches on this thread nest in this transaction. BDB commits do not sync, and a BDB transaction would
+    // block those other batches.
+    const bool txn{GetDatabase().Format() == "sqlite" && batch.TxnBegin()};
     bool wallet_updated = false;
     for (size_t index = 0; index < block.data->vtx.size(); index++) {
         wallet_updated |= SyncTransaction(block.data->vtx[index], TxStateConfirmed{block.hash, block.height, static_cast<int>(index)}, batch);
@@ -1712,6 +1716,9 @@ void CWallet::blockConnected(const interfaces::BlockInfo& block)
     // Update on disk if this block resulted in us updating a tx, or periodically every 144 blocks (~1 day)
     if (wallet_updated || block.height % 144 == 0) {
         WriteBestBlock();
+    }
+    if (txn && !batch.TxnCommit()) {
+        throw std::runtime_error(strprintf("DB error writing wallet changes of block %s, commit failed", block.hash.ToString()));
     }
 
     // reset cache to make sure no longer immature coins are included
