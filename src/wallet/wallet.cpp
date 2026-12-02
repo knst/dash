@@ -1138,6 +1138,8 @@ CWalletTx* CWallet::AddToWallet(CTransactionRef tx, const TxState& state, const 
     LOCK(cs_wallet);
 
     WalletBatch batch(GetDatabase(), fFlushOnClose);
+    // Commit all records of this transaction at once; on SQLite every write outside a transaction is synced to disk on its own
+    const bool txn{batch.TxnBegin()};
 
     uint256 hash = tx->GetHash();
 
@@ -1230,6 +1232,7 @@ CWalletTx* CWallet::AddToWallet(CTransactionRef tx, const TxState& state, const 
     if (fInsertedNew || fUpdated)
         if (!batch.WriteTx(wtx))
             return nullptr;
+    if (txn && !batch.TxnCommit()) return nullptr;
 
     // Break debit/credit balance caches:
     wtx.MarkDirty();
