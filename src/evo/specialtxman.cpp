@@ -206,12 +206,11 @@ CSpecialTxProcessor::CSpecialTxProcessor(CEvoDB& evodb, CDeterministicMNManager&
     m_notifications{notifications},
     m_chainlocks{chainlocks},
     m_qman{qman},
-    m_cl_queue{std::make_unique<CCheckQueue<llmq::utils::BlsCheck>>(/*nBatchSizeIn=*/1)},
+    m_cl_queue{std::make_unique<CCheckQueue<llmq::utils::BlsCheck>>(/*batch_size=*/1, /*worker_threads_num=*/1)},
     m_worker{std::make_unique<SpecialTxWorker>("evoworker")},
     m_members_worker{std::make_unique<SpecialTxWorker>("evomembers")},
     m_list_destroyer{std::make_shared<ListDestroyer>(m_worker.get())}
 {
-    m_cl_queue->StartWorkerThreads(1);
     // Freeing the lists dropped from the masternode list cache is a large part of connecting a block's list. The
     // manager may outlive this processor, which then only clears the handle.
     m_dmnman.SetListDestroyer([handle = m_list_destroyer](std::vector<CDeterministicMNList>&& lists) {
@@ -225,7 +224,6 @@ CSpecialTxProcessor::CSpecialTxProcessor(CEvoDB& evodb, CDeterministicMNManager&
 CSpecialTxProcessor::~CSpecialTxProcessor()
 {
     WITH_LOCK(m_list_destroyer->mutex, m_list_destroyer->worker = nullptr);
-    m_cl_queue->StopWorkerThreads();
 }
 
 static bool AddNetInfoEntries(const std::shared_ptr<NetInfoInterface>& net_info, NetInfoPurpose purpose,
