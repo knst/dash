@@ -2982,24 +2982,12 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
     }
 
     const auto time_5_1{SteadyClock::now()};
-    m_chainman.time_is_filter += time_5_1 - time_4;
-    LogPrint(BCLog::BENCHMARK, "      - IS filter: %.2fms [%.2fs (%.2fms/blk)]\n",
-             Ticks<MillisecondsDouble>(time_5_1 - time_4),
-             Ticks<SecondsDouble>(m_chainman.time_is_filter),
-             Ticks<MillisecondsDouble>(m_chainman.time_is_filter) / m_chainman.num_blocks_total);
 
     // DASH : MODIFIED TO CHECK MASTERNODE PAYMENTS AND SUPERBLOCKS
 
     // TODO: resync data (both ways?) and try to reprocess this block later.
     CAmount feeReward = nFees;
     std::string strError;
-
-    const auto time_5_2{SteadyClock::now()};
-    m_chainman.time_subsidy += time_5_2 - time_5_1;
-    LogPrint(BCLog::BENCHMARK, "      - GetBlockSubsidy: %.2fms [%.2fs (%.2fms/blk)]\n",
-             Ticks<MillisecondsDouble>(time_5_2 - time_5_1),
-             Ticks<SecondsDouble>(m_chainman.time_subsidy),
-             Ticks<MillisecondsDouble>(m_chainman.time_subsidy) / m_chainman.num_blocks_total);
 
     if (!IsBlockValueValid(block, pindex, mnlist_updates.old_list, blockSubsidy + feeReward, strError)) {
         // NOTE: Do not punish, the node might be missing governance data
@@ -3008,11 +2996,6 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
     }
 
     const auto time_5_3{SteadyClock::now()};
-    m_chainman.time_value_valid += time_5_3 - time_5_2;
-    LogPrint(BCLog::BENCHMARK, "      - IsBlockValueValid: %.2fms [%.2fs (%.2fms/blk)]\n",
-             Ticks<MillisecondsDouble>(time_5_3 - time_5_2),
-             Ticks<SecondsDouble>(m_chainman.time_value_valid),
-             Ticks<MillisecondsDouble>(m_chainman.time_value_valid) / m_chainman.num_blocks_total);
 
     if (!IsBlockPayeeValid(block, pindex, mnlist_updates.old_list, mnlist_updates.payee, blockSubsidy, feeReward)) {
         // NOTE: Do not punish, the node might be missing governance data
@@ -3020,17 +3003,13 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
         return state.Invalid(BlockValidationResult::BLOCK_RESULT_UNSET, "bad-cb-payee");
     }
 
-    const auto time_5_4{SteadyClock::now()};
-    m_chainman.time_payee_valid += time_5_4 - time_5_3;
-    LogPrint(BCLog::BENCHMARK, "      - IsBlockPayeeValid: %.2fms [%.2fs (%.2fms/blk)]\n",
-             Ticks<MillisecondsDouble>(time_5_4 - time_5_3),
-             Ticks<SecondsDouble>(m_chainman.time_payee_valid),
-             Ticks<MillisecondsDouble>(m_chainman.time_payee_valid) / m_chainman.num_blocks_total);
-
     const auto time_5{SteadyClock::now()};
     m_chainman.time_dash_specific += time_5 - time_4;
-    LogPrint(BCLog::BENCHMARK, "    - Dash specific: %.2fms [%.2fs (%.2fms/blk)]\n",
+    LogPrint(BCLog::BENCHMARK, "    - Dash specific: %.2fms (IS filter %.2fms, IsBlockValueValid %.2fms, IsBlockPayeeValid %.2fms) [%.2fs (%.2fms/blk)]\n",
              Ticks<MillisecondsDouble>(time_5 - time_4),
+             Ticks<MillisecondsDouble>(time_5_1 - time_4),
+             Ticks<MillisecondsDouble>(time_5_3 - time_5_1),
+             Ticks<MillisecondsDouble>(time_5 - time_5_3),
              Ticks<SecondsDouble>(m_chainman.time_dash_specific),
              Ticks<MillisecondsDouble>(m_chainman.time_dash_specific) / m_chainman.num_blocks_total);
 

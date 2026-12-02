@@ -990,10 +990,6 @@ private:
     SteadyClock::duration GUARDED_BY(::cs_main) time_connect{};
     SteadyClock::duration GUARDED_BY(::cs_main) time_verify{};
     SteadyClock::duration GUARDED_BY(::cs_main) time_undo{};
-    SteadyClock::duration GUARDED_BY(::cs_main) time_is_filter{};
-    SteadyClock::duration GUARDED_BY(::cs_main) time_subsidy{};
-    SteadyClock::duration GUARDED_BY(::cs_main) time_value_valid{};
-    SteadyClock::duration GUARDED_BY(::cs_main) time_payee_valid{};
     SteadyClock::duration GUARDED_BY(::cs_main) time_process_special{};
     SteadyClock::duration GUARDED_BY(::cs_main) time_dash_specific{};
     SteadyClock::duration GUARDED_BY(::cs_main) time_index{};
