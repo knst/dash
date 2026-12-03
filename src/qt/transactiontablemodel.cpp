@@ -353,6 +353,8 @@ void TransactionTableModel::updateTransaction(const QString &hash, int status, b
 
 void TransactionTableModel::processPendingUpdates()
 {
+    // The models are deleted on shutdown: let the GUI thread reach detectShutdown() instead
+    if (walletModel->node().shutdownRequested()) priv->m_pending_updates.clear();
     if (priv->m_pending_updates.empty()) return;
     priv->updateWallet(walletModel->wallet(), std::exchange(priv->m_pending_updates, {}));
 }
