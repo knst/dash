@@ -238,6 +238,8 @@ public:
 
     size_t CallbacksPending();
     size_t PendingBlockBytes() const { return m_pending_block_bytes; }
+    /** Block until at most max_callbacks callbacks holding at most max_block_bytes of blocks are queued */
+    void WaitForPendingCallbacks(size_t max_callbacks, size_t max_block_bytes) LOCKS_EXCLUDED(cs_main);
 
 
     void AcceptedBlockHeader(const CBlockIndex *pindexNew);

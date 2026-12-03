@@ -166,6 +166,7 @@ void SingleThreadedSchedulerClient::ProcessQueue()
                 LOCK(instance->m_callbacks_mutex);
                 instance->m_are_callbacks_running = false;
             }
+            instance->m_callback_finished.notify_all();
             instance->MaybeScheduleProcessQueue();
         }
     } raiicallbacksrunning(this);
@@ -197,4 +198,12 @@ size_t SingleThreadedSchedulerClient::CallbacksPending()
 {
     LOCK(m_callbacks_mutex);
     return m_callbacks_pending.size();
+}
+
+void SingleThreadedSchedulerClient::WaitForCallbacks(const std::function<bool(size_t)>& done)
+{
+    WAIT_LOCK(m_callbacks_mutex, lock);
+    while (!done(m_callbacks_pending.size())) {
+        m_callback_finished.wait(lock);
+    }
 }

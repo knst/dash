@@ -119,6 +119,16 @@ size_t CMainSignals::CallbacksPending()
     return m_internals->m_schedulerClient.CallbacksPending();
 }
 
+void CMainSignals::WaitForPendingCallbacks(size_t max_callbacks, size_t max_block_bytes)
+{
+    AssertLockNotHeld(cs_main);
+    if (!m_internals) return;
+    // Callbacks decrease m_pending_block_bytes before they finish, and the scheduler client re-checks this after each one
+    m_internals->m_schedulerClient.WaitForCallbacks([&](size_t pending) {
+        return pending <= max_callbacks && m_pending_block_bytes <= max_block_bytes;
+    });
+}
+
 CMainSignals& GetMainSignals()
 {
     return g_signals;

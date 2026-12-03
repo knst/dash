@@ -3838,7 +3838,8 @@ static bool NotifyHeaderTip(ChainstateManager& chainman) LOCKS_EXCLUDED(cs_main)
 /** Queue size that makes validation wait for the validation interface queue to drain. A deeper queue lets validation
  *  run ahead of slow listeners, such as wallets during IBD, and they drain it while it connects the next blocks. The
  *  queued blocks stay in memory, so their size is bounded; the count stays far below the blocks pruning keeps, so a
- *  listener that stops behind the tip finds the blocks it missed on disk. */
+ *  listener that stops behind the tip finds the blocks it missed on disk. Validation waits only until the queue is down
+ *  to half of both limits, not until it is empty, so listeners never run out of work. */
 static constexpr size_t MAX_PENDING_CALLBACKS{200};
 static constexpr size_t MAX_PENDING_BLOCK_BYTES{16 << 20};
 
@@ -3846,7 +3847,7 @@ static void LimitValidationInterfaceQueue() LOCKS_EXCLUDED(cs_main) {
     AssertLockNotHeld(cs_main);
 
     if (GetMainSignals().CallbacksPending() > MAX_PENDING_CALLBACKS || GetMainSignals().PendingBlockBytes() > MAX_PENDING_BLOCK_BYTES) {
-        SyncWithValidationInterfaceQueue();
+        GetMainSignals().WaitForPendingCallbacks(MAX_PENDING_CALLBACKS / 2, MAX_PENDING_BLOCK_BYTES / 2);
     }
 }
 
