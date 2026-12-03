@@ -148,8 +148,9 @@ SQLiteDatabase::SQLiteDatabase(const fs::path& dir_path, const fs::path& file_pa
     }
 }
 
-void SQLiteBatch::SetupSQLStatements()
+void SQLiteBatch::SetupSQLStatement(sqlite3_stmt*& stmt)
 {
+    if (stmt) return;
     const std::vector<std::pair<sqlite3_stmt**, const char*>> statements{
         {&m_read_stmt, "SELECT value FROM main WHERE key = ?"},
         {&m_insert_stmt, "INSERT INTO main VALUES(?, ?)"},
@@ -159,7 +160,7 @@ void SQLiteBatch::SetupSQLStatements()
     };
 
     for (const auto& [stmt_prepared, stmt_text] : statements) {
-        if (*stmt_prepared == nullptr) {
+        if (stmt_prepared == &stmt) {
             int res = sqlite3_prepare_v2(m_database.m_db, stmt_text, -1, stmt_prepared, nullptr);
             if (res != SQLITE_OK) {
                 throw std::runtime_error(strprintf(
@@ -403,8 +404,6 @@ SQLiteBatch::SQLiteBatch(SQLiteDatabase& database)
 {
     // Make sure we have a db handle
     assert(m_database.m_db);
-
-    SetupSQLStatements();
 }
 
 void SQLiteBatch::Close()
@@ -463,7 +462,7 @@ void SQLiteBatch::Close()
 bool SQLiteBatch::ReadKey(DataStream&& key, DataStream& value)
 {
     if (!m_database.m_db) return false;
-    assert(m_read_stmt);
+    SetupSQLStatement(m_read_stmt);
 
     // Bind: leftmost parameter in statement is index 1
     if (!BindBlobToStatement(m_read_stmt, 1, key, "key")) return false;
@@ -489,7 +488,7 @@ bool SQLiteBatch::ReadKey(DataStream&& key, DataStream& value)
 bool SQLiteBatch::WriteKey(DataStream&& key, DataStream&& value, bool overwrite)
 {
     if (!m_database.m_db) return false;
-    assert(m_insert_stmt && m_overwrite_stmt);
+    SetupSQLStatement(overwrite ? m_overwrite_stmt : m_insert_stmt);
 
     sqlite3_stmt* stmt;
     if (overwrite) {
@@ -520,10 +519,10 @@ bool SQLiteBatch::WriteKey(DataStream&& key, DataStream&& value, bool overwrite)
     return res == SQLITE_DONE;
 }
 
-bool SQLiteBatch::ExecStatement(sqlite3_stmt* stmt, Span<const std::byte> blob)
+bool SQLiteBatch::ExecStatement(sqlite3_stmt*& stmt, Span<const std::byte> blob)
 {
     if (!m_database.m_db) return false;
-    assert(stmt);
+    SetupSQLStatement(stmt);
 
     // Bind: leftmost parameter in statement is index 1
     if (!BindBlobToStatement(stmt, 1, blob, "key")) return false;
@@ -558,7 +557,7 @@ bool SQLiteBatch::ErasePrefix(Span<const std::byte> prefix)
 bool SQLiteBatch::HasKey(DataStream&& key)
 {
     if (!m_database.m_db) return false;
-    assert(m_read_stmt);
+    SetupSQLStatement(m_read_stmt);
 
     // Bind: leftmost parameter in statement is index 1
     if (!BindBlobToStatement(m_read_stmt, 1, key, "key")) return false;

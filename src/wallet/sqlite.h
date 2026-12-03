@@ -75,8 +75,9 @@ private:
     //! Whether the transaction of this batch is a savepoint inside one started by another batch on the same thread.
     bool m_nested{false};
 
-    void SetupSQLStatements();
-    bool ExecStatement(sqlite3_stmt* stmt, Span<const std::byte> blob);
+    //! Prepare the statement on first use; most batches only use one or two of them.
+    void SetupSQLStatement(sqlite3_stmt*& stmt);
+    bool ExecStatement(sqlite3_stmt*& stmt, Span<const std::byte> blob);
 
     bool ReadKey(DataStream&& key, DataStream& value) override;
     bool WriteKey(DataStream&& key, DataStream&& value, bool overwrite = true) override;
