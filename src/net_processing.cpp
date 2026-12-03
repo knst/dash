@@ -697,11 +697,11 @@ private:
 
     /** Delete all announcements of a transaction across all peers, under the inv types it may
      *  have been announced with (MSG_TX and MSG_DSTX). */
-    void ForgetTx(const uint256& txid) EXCLUSIVE_LOCKS_REQUIRED(!m_object_request_mutex, ::cs_main);
+    void ForgetTx(const uint256& txid) EXCLUSIVE_LOCKS_REQUIRED(!m_object_request_mutex);
 
     /** As above, additionally forgetting the MSG_ASSET_UNLOCK announcement (by instance hash)
      *  used for version 2 asset unlocks. */
-    void ForgetTx(const CTransaction& tx) EXCLUSIVE_LOCKS_REQUIRED(!m_object_request_mutex, ::cs_main);
+    void ForgetTx(const CTransaction& tx) EXCLUSIVE_LOCKS_REQUIRED(!m_object_request_mutex);
 
     /** Helper to process result of external handlers of message */
     void PostProcessMessage(MessageProcessingResult&& ret, NodeId node) override
@@ -1709,7 +1709,6 @@ bool PeerManagerImpl::AddObjectAnnouncement(const CNode& node, const CInv& inv, 
 
 void PeerManagerImpl::ForgetTx(const uint256& txid)
 {
-    AssertLockHeld(cs_main);
     LOCK(m_object_request_mutex);
     m_object_request.ForgetTxHash(CInv(MSG_TX, txid));
     m_object_request.ForgetTxHash(CInv(MSG_DSTX, txid));
@@ -1717,7 +1716,6 @@ void PeerManagerImpl::ForgetTx(const uint256& txid)
 
 void PeerManagerImpl::ForgetTx(const CTransaction& tx)
 {
-    AssertLockHeld(cs_main);
     LOCK(m_object_request_mutex);
     m_object_request.ForgetTxHash(CInv(MSG_TX, tx.GetHash()));
     m_object_request.ForgetTxHash(CInv(MSG_DSTX, tx.GetHash()));
@@ -2238,18 +2236,19 @@ void PeerManagerImpl::BlockConnected(const std::shared_ptr<const CBlock>& pblock
     m_orphanage.EraseForBlock(*pblock);
 
     // Candidates are sourced from a block and therefore cannot be attributed to a peer, we use -1 as the identifier
-    bool have_candidates{true};
-    {
+    m_orphanage.SetCandidatesByBlock(*pblock);
+    // Take cs_main only when an orphan spends an output of the block; the orphanage stays empty during IBD
+    if (m_orphanage.HaveTxToReconsider(/*peer=*/-1)) {
         LOCK(::cs_main);
-        m_orphanage.SetCandidatesByBlock(*pblock);
         // Keep processing as valid orphans may enable processing of their descendants
+        bool have_candidates{true};
         while (have_candidates) {
             have_candidates = ProcessOrphanTx(/*node_id=*/-1);
         }
-        for (const auto& ptx : pblock->vtx) {
-            // Confirmed transactions no longer need to be requested.
-            ForgetTx(*ptx);
-        }
+    }
+    for (const auto& ptx : pblock->vtx) {
+        // Confirmed transactions no longer need to be requested.
+        ForgetTx(*ptx);
     }
 
     m_last_tip_update = GetTime<std::chrono::seconds>();
