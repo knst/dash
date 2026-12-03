@@ -575,8 +575,18 @@ void BlockManager::PruneOneBlockFile(const int fileNumber)
     AssertLockHeld(cs_main);
     LOCK(cs_LastBlockFile);
 
-    for (auto& entry : m_block_index) {
-        CBlockIndex* pindex = &entry.second;
+    if (!m_blockfile_blocks) {
+        m_blockfile_blocks.emplace();
+        for (auto& [_, block_index] : m_block_index) {
+            if (block_index.nStatus & (BLOCK_HAVE_DATA | BLOCK_HAVE_UNDO)) {
+                (*m_blockfile_blocks)[block_index.nFile].push_back(&block_index);
+            }
+        }
+    }
+    std::vector<CBlockIndex*> blocks;
+    if (auto node{m_blockfile_blocks->extract(fileNumber)}) blocks = std::move(node.mapped());
+
+    for (CBlockIndex* pindex : blocks) {
         if (pindex->nFile == fileNumber) {
             pindex->nStatus &= ~BLOCK_HAVE_DATA;
             pindex->nStatus &= ~BLOCK_HAVE_UNDO;
@@ -801,6 +811,7 @@ bool BlockManager::WriteBlockIndexDB()
 
 bool BlockManager::LoadBlockIndexDB()
 {
+    m_blockfile_blocks.reset();
     if (!LoadBlockIndex()) {
         return false;
     }

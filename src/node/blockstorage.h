@@ -230,6 +230,9 @@ public:
      */
     std::multimap<CBlockIndex*, CBlockIndex*> m_blocks_unlinked;
 
+    /** Block index entries with block or undo data, by file number. Built by the first PruneOneBlockFile() call, so it does not cost a full walk of m_block_index per pruned file. */
+    std::optional<std::map<int, std::vector<CBlockIndex*>>> m_blockfile_blocks GUARDED_BY(::cs_main);
+
     std::unique_ptr<BlockTreeDB> m_block_tree_db GUARDED_BY(::cs_main);
 
     bool WriteBlockIndexDB() EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
